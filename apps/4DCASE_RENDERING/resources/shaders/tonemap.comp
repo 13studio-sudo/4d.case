@@ -1,0 +1,136 @@
+#version 460
+// Display transform: average the accumulation (or take the denoised image), exposure, tone curve, grading,
+// sRGB, plus the orange selection outline from the object-id buffer.
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(rgba32f, binding = 0) uniform readonly image2D uAccum;
+layout(rgba32f, binding = 1) uniform readonly image2D uDenoised;
+layout(rgba32f, binding = 2) uniform readonly image2D uAlbedoAov;
+layout(rgba32f, binding = 5) uniform readonly image2D uNormalAov;
+layout(r32i,    binding = 3) uniform readonly iimage2D uIds;
+layout(rgba8,   binding = 4) uniform writeonly image2D uOut;
+
+layout(binding = 0) uniform sampler2D uGlowTex;
+uniform float uGlow, uVignette, uGrain, uFringe, uWarm;   // the photograph: 0 = off
+
+uniform int uUseDenoised;
+uniform float uExposure;     // EV
+uniform int uTonemap;        // 0 linear, 1 ACES, 2 AgX, 3 soft filmic
+uniform float uContrast;
+uniform float uSaturation;
+uniform int uSelected;       // object id or -100
+uniform vec3 uOutline;
+uniform float uDenoiseBlend; // 0..1 fade-in of the denoised image
+uniform int uPreviewFilter;  // >0: edge-aware blur radius step for few-sample previews (joint bilateral on albedo / normal)
+
+vec3 aces(vec3 x) { // Narkowicz fit
+    const float a = 2.51, b = 0.03, c = 2.43, d = 0.59, e = 0.14;
+    return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+}
+// AgX (Troy Sobotka), minimal approximation by Benjamin Wrensch
+vec3 agxContrast(vec3 x) {
+    vec3 x2 = x * x, x4 = x2 * x2;
+    return 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232;
+}
+vec3 agx(vec3 c) {
+    const mat3 inset = mat3(0.842479062253094, 0.0423282422610123, 0.0423756549057051,
+                            0.0784335999999992, 0.878468636469772, 0.0784336,
+                            0.0792237451477643, 0.0791661274605434, 0.879142973793104);
+    const mat3 outset = mat3(1.19687900512017, -0.0528968517574562, -0.0529716355144438,
+                             -0.0980208811401368, 1.15190312990417, -0.0980434501171241,
+                             -0.0990297440797205, -0.0989611768448433, 1.15107367264116);
+    c = inset * c;
+    c = clamp(log2(max(c, 1e-10)), -12.47393, 4.026069);
+    c = (c + 12.47393) / (4.026069 + 12.47393);
+    c = agxContrast(c);
+    c = outset * c;
+    return clamp(pow(max(c, 0.0), vec3(2.2)), 0.0, 1.0);
+}
+vec3 softFilmic(vec3 x) { return 1.0 - exp(-x * 1.1); }
+
+vec3 toSRGB(vec3 c) {
+    c = clamp(c, 0.0, 1.0);
+    return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+}
+
+vec3 pixelAt(ivec2 q) {
+    q = clamp(q, ivec2(0), imageSize(uAccum) - 1);
+    vec4 a = imageLoad(uAccum, q);
+    vec3 c = a.w > 0.0 ? a.rgb / a.w : vec3(0);
+    return uUseDenoised != 0 ? mix(c, imageLoad(uDenoised, q).rgb, uDenoiseBlend) : c;
+}
+vec3 bilinear(vec2 p) {     // p in pixels, centres at .5
+    p -= 0.5; ivec2 i = ivec2(floor(p)); vec2 f = p - vec2(i);
+    return mix(mix(pixelAt(i), pixelAt(i + ivec2(1, 0)), f.x), mix(pixelAt(i + ivec2(0, 1)), pixelAt(i + ivec2(1, 1)), f.x), f.y);
+}
+uint pcgh(uint s) { s = s * 747796405u + 2891336453u; uint w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u; return (w >> 22u) ^ w; }
+float gh(ivec2 c, uint k) { return float(pcgh(uint(c.x) + pcgh(uint(c.y) + pcgh(k))) >> 8) / 16777216.0; }
+float grainAt(vec2 p, uint k) {      // soft clumps, near normal distribution, mean 0
+    ivec2 i = ivec2(floor(p)); vec2 f = smoothstep(0.0, 1.0, fract(p));
+    float v = mix(mix(gh(i, k), gh(i + ivec2(1, 0), k), f.x), mix(gh(i + ivec2(0, 1), k), gh(i + ivec2(1, 1), k), f.x), f.y);
+    return v + gh(ivec2(p * 1.7) + 77, k + 9u) - 1.0;
+}
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 sz = imageSize(uOut);
+    if (p.x >= sz.x || p.y >= sz.y) return;
+    vec4 a = imageLoad(uAccum, p);
+    vec3 c = a.w > 0.0 ? a.rgb / a.w : vec3(0);
+    if (uPreviewFilter > 0 && uUseDenoised == 0) {
+        ivec2 sz0 = imageSize(uAccum);
+        vec4 n0 = imageLoad(uNormalAov, p), al0 = imageLoad(uAlbedoAov, p);
+        vec3 N0 = n0.w > 0.0 ? n0.xyz / n0.w : vec3(0), A0 = al0.w > 0.0 ? al0.rgb / al0.w : vec3(0);
+        vec3 sum = vec3(0); float wsum = 0.0;
+        for (int dy = -2; dy <= 2; ++dy)
+            for (int dx = -2; dx <= 2; ++dx) {
+                ivec2 q = clamp(p + ivec2(dx, dy) * uPreviewFilter, ivec2(0), sz0 - 1);
+                vec4 aq = imageLoad(uAccum, q);
+                if (aq.w <= 0.0) continue;
+                vec4 nq = imageLoad(uNormalAov, q), alq = imageLoad(uAlbedoAov, q);
+                vec3 Nq = nq.xyz / max(nq.w, 1e-6), Aq = alq.rgb / max(alq.w, 1e-6);
+                float ws = exp(-float(dx * dx + dy * dy) / 4.5);
+                float wn = (dot(N0, N0) < 0.01 || dot(Nq, Nq) < 0.01) ? (dot(N0, N0) < 0.01 && dot(Nq, Nq) < 0.01 ? 1.0 : 0.0)
+                                                                         : pow(max(dot(normalize(N0), normalize(Nq)), 0.0), 24.0);
+                float wa = exp(-length(A0 - Aq) * 12.0);
+                vec3 cq = aq.rgb / aq.w;
+                cq = cq / (1.0 + max(max(cq.r, cq.g), cq.b) * 0.25);   // tame fireflies before mixing
+                float w = ws * wn * wa;
+                sum += cq * w; wsum += w;
+            }
+        if (wsum > 0.0) { c = sum / wsum; c = c / max(1.0 - max(max(c.r, c.g), c.b) * 0.25, 0.05); }
+    }
+    if (uUseDenoised != 0) c = mix(c, imageLoad(uDenoised, p).rgb, uDenoiseBlend);
+    vec2 ctr = (vec2(p) + 0.5 - 0.5 * vec2(sz)) / (0.5 * length(vec2(sz)));    // 0 centre, 1 corner
+    if (uFringe > 0.0 && uPreviewFilter == 0) {        // red and blue are drawn slightly larger / smaller towards the corners
+        vec2 k = ctr * dot(ctr, ctr) * uFringe * 0.0011 * float(sz.x);
+        c.r = bilinear(vec2(p) + 0.5 + k).r; c.b = bilinear(vec2(p) + 0.5 - k).b;
+    }
+    if (uGlow > 0.0) c = mix(c, textureLod(uGlowTex, (vec2(p) + 0.5) / vec2(sz), 0.0).rgb, uGlow * 0.16);
+    if (uVignette > 0.0) { float r2 = dot(ctr, ctr) * uVignette * 0.75, f = 1.0 / (1.0 + r2); c *= f * f; }   // cos^4 fall-off
+    c *= vec3(1.0 + 0.22 * uWarm, 1.0, 1.0 - 0.28 * uWarm);
+    c *= exp2(uExposure);
+    if (uTonemap == 1) c = aces(c * 0.8);
+    else if (uTonemap == 2) c = agx(c);
+    else if (uTonemap == 3) c = softFilmic(c);
+    float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    c = mix(vec3(l), c, uSaturation);
+    if (uContrast != 1.0) c = clamp(pow(c / 0.18, vec3(uContrast)) * 0.18, 0.0, 1.0);
+    vec3 o = toSRGB(c);
+    if (uGrain > 0.0) {      // strongest in the mid tones; the grain keeps its size on the picture at every resolution
+        float g = max(float(sz.y) / 1500.0, 0.8); vec2 gp = vec2(p) / g;
+        float lg = dot(o, vec3(0.3, 0.59, 0.11)), k = uGrain * 0.085 * (0.25 + 0.75 * sqrt(clamp(4.0 * lg * (1.0 - lg), 0.0, 1.0)));
+        o += k * (grainAt(gp, 1u) * 0.75 + 0.35 * vec3(grainAt(gp, 2u), grainAt(gp, 3u), grainAt(gp, 4u)));
+    }
+    if (uSelected != -100) {
+        int id = imageLoad(uIds, p).x;
+        int edge = 0;
+        for (int dy = -1; dy <= 1; ++dy)
+            for (int dx = -1; dx <= 1; ++dx) {
+                ivec2 q = clamp(p + ivec2(dx, dy) * 2, ivec2(0), sz - 1);
+                int n = imageLoad(uIds, q).x;
+                if ((n == uSelected) != (id == uSelected)) edge = 1;
+            }
+        if (edge == 1) o = mix(o, uOutline, 0.9);
+    }
+    imageStore(uOut, p, vec4(o, 1.0));
+}

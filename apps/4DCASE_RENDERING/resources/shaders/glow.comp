@@ -1,0 +1,34 @@
+#version 460
+// Light scattered inside the lens: the picture is halved again and again, then added up from small to large.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(binding = 0) uniform sampler2D uSrc;      // linear filtering
+layout(binding = 1) uniform sampler2D uSmall;
+layout(rgba16f, binding = 0) uniform writeonly image2D uOut;
+uniform int uMode;      // 0 first step (average + firefly guard), 1 halve, 2 add up
+uniform float uBlend;
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy), sz = imageSize(uOut);
+    if (p.x >= sz.x || p.y >= sz.y) return;
+    vec2 uv = (vec2(p) + 0.5) / vec2(sz), px = 1.0 / vec2(textureSize(uSrc, 0));
+    vec3 c = vec3(0); float ws = 0.0;
+    if (uMode == 0) {
+        ivec2 ss = textureSize(uSrc, 0), o = ivec2(uv * vec2(ss));
+        for (int y = -1; y <= 2; ++y) for (int x = -1; x <= 2; ++x) {
+            vec4 t = texelFetch(uSrc, clamp(o + ivec2(x, y) - 1, ivec2(0), ss - 1), 0);
+            vec3 v = t.a > 0.0 ? min(t.rgb / t.a, vec3(60.0)) : vec3(0);
+            float w = 1.0 / (1.0 + max(v.r, max(v.g, v.b)) * 0.25);
+            c += v * w; ws += w;
+        }
+        c /= max(ws, 1e-6);
+    } else {
+        // tent of nine taps; halving reads the larger picture, adding up reads the smaller one
+        vec2 q = uMode == 1 ? px : 1.0 / vec2(textureSize(uSmall, 0));
+        for (int y = -1; y <= 1; ++y) for (int x = -1; x <= 1; ++x) {
+            float w = float((2 - abs(x)) * (2 - abs(y))) / 16.0;
+            vec2 u = uv + vec2(x, y) * q;
+            c += w * (uMode == 1 ? textureLod(uSrc, u, 0.0).rgb : textureLod(uSmall, u, 0.0).rgb);
+        }
+        if (uMode == 2) c = mix(textureLod(uSrc, uv, 0.0).rgb, c, uBlend);
+    }
+    imageStore(uOut, p, vec4(c, 1.0));
+}

@@ -1,0 +1,395 @@
+﻿Part,Quantity,Made by,Material or size,Tolerance or note,File
+13STUDIO emblem left,1,electroformed metal sticker,"nickel, matt chrome, 0.2 mm","electroformed metal sticker, letters on transfer tape",7_Metal_stickers/13STUDIO_emblem_left.stp
+13STUDIO emblem right,1,electroformed metal sticker,"nickel, matt chrome, 0.2 mm","electroformed metal sticker, letters on transfer tape",7_Metal_stickers/13STUDIO_emblem_right.stp
+Air guide,1,"3D print, nylon","PA12, or SLA, wall 2 mm",print standing on its rear edge,1_3D_print/SLS_nylon/Air_guide.stp
+Backplate,1,CNC milling,aluminium 7075-T6,spigot g6,2_CNC_milling/Backplate.stp
+Backplate O-ring,1,bought,FKM O-ring,size from the model,6_Bought_parts_for_reference/Backplate_O_ring.stp
+Battery foam pad,1,cut from stock,foam rubber 1 mm,glued to the receiver box,4_Cut_from_stock/Battery_foam_pad.stp
+Battery lead,1,bought,servo wire,,6_Bought_parts_for_reference/Battery_lead.stp
+Battery tray,1,"3D print, nylon",PA12,,1_3D_print/SLS_nylon/Battery_tray.stp
+Bellcrank left,1,CNC milling,aluminium 7075-T6,,2_CNC_milling/Bellcrank_left.stp
+Bellcrank post left,1,turning,hardened steel h6,,3_Turning/Bellcrank_post_left.stp
+Bellcrank post right,1,turning,hardened steel h6,,3_Turning/Bellcrank_post_right.stp
+Bellcrank right,1,CNC milling,aluminium 7075-T6,,2_CNC_milling/Bellcrank_right.stp
+Bellcrank spacer left,1,turning,POM,,3_Turning/Bellcrank_spacer_left.stp
+Bellcrank spacer right,1,turning,POM,,3_Turning/Bellcrank_spacer_right.stp
+Body shell,1,"3D print, resin","tough resin in one piece, or SLS PA12, wall 2 mm",print nose up,1_3D_print/SLA_resin/Body_shell.stp
+Brake caliper,1,CNC milling,aluminium 7075-T6,,2_CNC_milling/Brake_caliper.stp
+Brake cam lever,1,CNC milling,steel,,2_CNC_milling/Brake_cam_lever.stp
+Brake collar front,1,turning,steel,,3_Turning/Brake_collar_front.stp
+Brake disc,1,cut from stock,"stainless sheet 2 mm, laser cut",,4_Cut_from_stock/Brake_disc.stp
+Brake hub,1,CNC milling,aluminium 7075-T6,,2_CNC_milling/Brake_hub.stp
+Brake pad left,1,cut from stock,friction block 3.6 mm,,4_Cut_from_stock/Brake_pad_left.stp
+Brake pad right,1,cut from stock,friction block 3.6 mm,,4_Cut_from_stock/Brake_pad_right.stp
+Brake spring,1,spring or wire,spring steel EN 10270-1,wire and coils from the model,5_Springs_and_wire/Brake_spring.stp
+Brake trunnion,1,turning,brass,,3_Turning/Brake_trunnion.stp
+Brake wire 2 mm,1,spring or wire,spring steel 2 mm,,5_Springs_and_wire/Brake_wire_2_mm.stp
+Bumper foam,1,cut from stock,EVA or EPP foam,knife or hot wire,4_Cut_from_stock/Bumper_foam.stp
+Bumper nut M3 nyloc,2,bought,"M3 nut, class 8",ISO metric,6_Bought_parts_for_reference/Bumper_nut_M3_nyloc.stp
+Bumper spacer,2,turning,aluminium 7075-T6,,3_Turning/Bumper_spacer.stp
+Bumper top plate,1,cut from stock,"carbon plate 2 mm, milled",,4_Cut_from_stock/Bumper_top_plate.stp
+Button O-ring,1,bought,FKM O-ring,size from the model,6_Bought_parts_for_reference/Button_O_ring.stp
+Carburettor O-ring,1,bought,FKM O-ring,size from the model,6_Bought_parts_for_reference/Carburettor_O_ring.stp
+Carburettor body,1,CNC milling,aluminium 7075-T6,slide bore H7,2_CNC_milling/Carburettor_body.stp
+Carburettor end cap,1,turning,aluminium 7075-T6,,3_Turning/Carburettor_end_cap.stp
+Clutch bearing 6x10x3,1,bought,ball bearing 6x10x3,RC size,6_Bought_parts_for_reference/Clutch_bearing_6x10x3.stp
+Clutch bell,1,turning,hardened steel,,3_Turning/Clutch_bell.stp
+Clutch end washer,1,turning,steel,,3_Turning/Clutch_end_washer.stp
+Clutch nut,1,turning,steel,thread as the crankshaft,3_Turning/Clutch_nut.stp
+Clutch pin,2,cut from stock,silver steel h6,ground rod 3 mm,4_Cut_from_stock/Clutch_pin.stp
+Clutch shim,1,bought,shim 6 x 7.6,,6_Bought_parts_for_reference/Clutch_shim.stp
+Clutch shoe,1,CNC milling,PTFE composite,,2_CNC_milling/Clutch_shoe.stp
+Combustion button,1,turning,aluminium 7075-T6,squish 0.35 set with gaskets,3_Turning/Combustion_button.stp
+Connecting rod,1,CNC milling,aluminium 7075-T6,bores H7,2_CNC_milling/Connecting_rod.stp
+Crankcase,1,CNC milling,aluminium 7075-T6,"bearing seats N7, sleeve bore H7",2_CNC_milling/Crankcase.stp
+Crankshaft,1,turning,"42CrMo4, hardened and ground","journals h5, pin 0 / -0.005",3_Turning/Crankshaft.stp
+Cross tube,2,turning,aluminium 7075-T6 rod 8 mm,M3 threads in both ends,3_Turning/Cross_tube.stp
+Cylinder sleeve,1,turning,"brass, hard chrome bore",bore tapers 0.02 to the top,3_Turning/Cylinder_sleeve.stp
+Diffuser,1,"3D print, nylon",PA12 GF,one piece with four fences,1_3D_print/SLS_nylon/Diffuser.stp
+Drag link,1,cut from stock,"carbon plate 3 mm, milled",,4_Cut_from_stock/Drag_link.stp
+Drag link pin left,1,turning,steel h6,,3_Turning/Drag_link_pin_left.stp
+Drag link pin right,1,turning,steel h6,,3_Turning/Drag_link_pin_right.stp
+Engine mount front,1,CNC milling,aluminium 7075-T6,,2_CNC_milling/Engine_mount_front.stp
+Engine mount rear,1,CNC milling,aluminium 7075-T6,,2_CNC_milling/Engine_mount_rear.stp
+Exhaust coupler,1,cut from stock,silicone tube 13 x 17.2,,4_Cut_from_stock/Exhaust_coupler.stp
+Exhaust gasket,1,cut from stock,copper sheet 0.8 mm,,4_Cut_from_stock/Exhaust_gasket.stp
+Exhaust header,1,CNC milling,"aluminium, bent tube and turned flange",or metal 3D print AlSi10Mg,2_CNC_milling/Exhaust_header.stp
+Filler cap,1,CNC milling,aluminium 7075-T6,,2_CNC_milling/Filler_cap.stp
+Filler cap pin 2x8,1,bought,dowel pin 2 x 8,,6_Bought_parts_for_reference/Filler_cap_pin_2x8.stp
+Filter cage,1,"3D print, nylon",PA12,,1_3D_print/SLS_nylon/Filter_cage.stp
+Filter cap,1,"3D print, nylon",PA12,,1_3D_print/SLS_nylon/Filter_cap.stp
+Filter elbow,1,bought,silicone elbow 13.7 x 16.7,standard part for .12 engines,6_Bought_parts_for_reference/Filter_elbow.stp
+Filter foam,1,bought,oiled filter foam,cut to size,6_Bought_parts_for_reference/Filter_foam.stp
+Flap push rod,1,cut from stock,steel rod M2,,4_Cut_from_stock/Flap_push_rod.stp
+Flap push rod end a,1,bought,moulded ball end for 4.8 balls,flat on both sides,6_Bought_parts_for_reference/Flap_push_rod_end_a.stp
+Flap push rod end b,1,bought,moulded ball end for 4.8 balls,flat on both sides,6_Bought_parts_for_reference/Flap_push_rod_end_b.stp
+Flap rod stud lower,1,bought,"ball stud 4.8, M2.5",,6_Bought_parts_for_reference/Flap_rod_stud_lower.stp
+Flap rod stud upper,1,bought,"ball stud 4.8, M2.5",,6_Bought_parts_for_reference/Flap_rod_stud_upper.stp
+Flap servo KST X08N size,1,bought,"micro servo 23.5 x 8 x 16.8 mm, 15T",KST X08N size,6_Bought_parts_for_reference/Flap_servo_KST_X08N_size.stp
+Flap servo arm,1,CNC milling,aluminium 7075-T6,"15T spline: broach, or use a bought horn",2_CNC_milling/Flap_servo_arm.stp
+Flap servo bracket,1,"3D print, nylon",PA12 GF,top follows the skin,1_3D_print/SLS_nylon/Flap_servo_bracket.stp
+Flap servo cap,1,"3D print, nylon",PA12 GF,,1_3D_print/SLS_nylon/Flap_servo_cap.stp
+Flap servo lead,1,bought,servo wire,,6_Bought_parts_for_reference/Flap_servo_lead.stp
+Flap servo lead chassis side,1,bought,servo wire,,6_Bought_parts_for_reference/Flap_servo_lead_chassis_side.stp
+Flap servo plug,1,bought,servo plug pair,opens when the shell comes off,6_Bought_parts_for_reference/Flap_servo_plug.stp
+Floor plate,1,cut from stock,"carbon plate 3 mm, milled",countersinks for M3 from below,4_Cut_from_stock/Floor_plate.stp
+Flywheel,1,turning,aluminium 7075-T6,,3_Turning/Flywheel.stp
+Flywheel collet,1,turning,brass,slit,3_Turning/Flywheel_collet.stp
+Front axle left,1,turning,hardened steel h6,,3_Turning/Front_axle_left.stp
+Front axle right,1,turning,hardened steel h6,,3_Turning/Front_axle_right.stp
+Front belt,1,bought,"toothed belt, 3 mm pitch, 5 wide","81, 113 and 65 teeth",6_Bought_parts_for_reference/Front_belt.stp
+Front bulkhead lower left,1,CNC milling,aluminium 7075-T6,bearing seats H7,2_CNC_milling/Front_bulkhead_lower_left.stp
+Front bulkhead lower right,1,CNC milling,aluminium 7075-T6,bearing seats H7,2_CNC_milling/Front_bulkhead_lower_right.stp
+Front bulkhead upper left,1,CNC milling,aluminium 7075-T6,bearing seats H7,2_CNC_milling/Front_bulkhead_upper_left.stp
+Front bulkhead upper right,1,CNC milling,aluminium 7075-T6,bearing seats H7,2_CNC_milling/Front_bulkhead_upper_right.stp
+Front centre lock nut left M8x1,1,CNC milling,"aluminium 7075-T6, dark silver anodised","M8x1, 12 mm hexagon, left-hand thread on the right side",2_CNC_milling/Front_centre_lock_nut_left_M8x1.stp
+Front centre lock nut right M8x1,1,CNC milling,"aluminium 7075-T6, dark silver anodised","M8x1, 12 mm hexagon, left-hand thread on the right side",2_CNC_milling/Front_centre_lock_nut_right_M8x1.stp
+Front centre lock ring left,1,turning,"aluminium 7075-T6, amber anodised","cone ring, bore 12.2 mm, sits loose on the sleeve of the nut",3_Turning/Front_centre_lock_ring_left.stp
+Front centre lock ring right,1,turning,"aluminium 7075-T6, amber anodised","cone ring, bore 12.2 mm, sits loose on the sleeve of the nut",3_Turning/Front_centre_lock_ring_right.stp
+Front damper screw lower left,1,bought,class 12.9 steel,"ISO metric, McMaster-Carr or RC shop",6_Bought_parts_for_reference/Front_damper_screw_lower_left.stp
+Front damper screw lower right,1,bought,class 12.9 steel,"ISO metric, McMaster-Carr or RC shop",6_Bought_parts_for_reference/Front_damper_screw_lower_right.stp
+Front damper screw upper left,1,bought,class 12.9 steel,"ISO metric, McMaster-Carr or RC shop",6_Bought_parts_for_reference/Front_damper_screw_upper_left.stp
+Front damper screw upper right,1,bought,class 12.9 steel,"ISO metric, McMaster-Carr or RC shop",6_Bought_parts_for_reference/Front_damper_screw_upper_right.stp
+Front damper spacer left,1,turning,aluminium 7075-T6,,3_Turning/Front_damper_spacer_left.stp
+Front damper spacer right,1,turning,aluminium 7075-T6,,3_Turning/Front_damper_spacer_right.stp
+Front deck,1,cut from stock,"carbon plate 3 mm, milled",,4_Cut_from_stock/Front_deck.stp
+Front deck washer M3,4,bought,"washer M3, 0.5 mm","DIN 988, 3.2 x 6.9 or alike",6_Bought_parts_for_reference/Front_deck_washer_M3.stp
+Front diff bearing left 10x15x4,1,bought,ball bearing 10x15x4 (6700),RC size,6_Bought_parts_for_reference/Front_diff_bearing_left_10x15x4.stp
+Front diff bearing right 10x15x4,1,bought,ball bearing 10x15x4 (6700),RC size,6_Bought_parts_for_reference/Front_diff_bearing_right_10x15x4.stp
+Front diff cover left,1,CNC milling,"aluminium 7075-T6, or SLS PA12 GF",,2_CNC_milling/Front_diff_cover_left.stp
+Front diff cover right,1,CNC milling,"aluminium 7075-T6, or SLS PA12 GF",,2_CNC_milling/Front_diff_cover_right.stp
+Front diff cross pin,1,cut from stock,silver steel h6,ground rod 2.5 mm,4_Cut_from_stock/Front_diff_cross_pin.stp
+Front diff pulley 39T,1,"3D print, nylon","PA12 GF, or aluminium 7075-T6 by CNC",bore H7 when milled,1_3D_print/SLS_nylon/Front_diff_pulley_39T.stp
+Front dogbone left,1,CNC milling,spring steel 51CrV4,,2_CNC_milling/Front_dogbone_left.stp
+Front dogbone right,1,CNC milling,spring steel 51CrV4,,2_CNC_milling/Front_dogbone_right.stp
+Front drive pulley 19T,1,"3D print, nylon","PA12 GF, or aluminium 7075-T6 by CNC",bore H7 when milled,1_3D_print/SLS_nylon/Front_drive_pulley_19T.stp
+Front hub bearing inner left 15x21x4,1,bought,ball bearing 15x21x4 (6702),RC size,6_Bought_parts_for_reference/Front_hub_bearing_inner_left_15x21x4.stp
+Front hub bearing inner right 15x21x4,1,bought,ball bearing 15x21x4 (6702),RC size,6_Bought_parts_for_reference/Front_hub_bearing_inner_right_15x21x4.stp
+Front hub bearing outer left 12x18x4,1,bought,ball bearing 12x18x4 (6701),RC size,6_Bought_parts_for_reference/Front_hub_bearing_outer_left_12x18x4.stp
+Front hub bearing outer right 12x18x4,1,bought,ball bearing 12x18x4 (6701),RC size,6_Bought_parts_for_reference/Front_hub_bearing_outer_right_12x18x4.stp
+Front left bump stop,1,cut from stock,"polyurethane tube 6.4 x 2.1, 90 Shore A",cut to length,4_Cut_from_stock/Front_left_bump_stop.stp
+Front left damper body,1,turning,aluminium 7075-T6,"bore H8, hard anodised",3_Turning/Front_left_damper_body.stp
+Front left damper cap,1,turning,aluminium 7075-T6,,3_Turning/Front_left_damper_cap.stp
+Front left damper rod end,1,"3D print, nylon",PA12 GF,thread M2 for the rod,1_3D_print/SLS_nylon/Front_left_damper_rod_end.stp
+Front left damper shaft,1,cut from stock,"ground steel h6, 2 mm",,4_Cut_from_stock/Front_left_damper_shaft.stp
+Front left spring,1,spring or wire,spring steel EN 10270-1,wire and coils from the model,5_Springs_and_wire/Front_left_spring.stp
+Front left spring collar,1,CNC milling,aluminium 7075-T6,clamped on the damper body,2_CNC_milling/Front_left_spring_collar.stp
+Front left spring seat,1,turning,aluminium 7075-T6,,3_Turning/Front_left_spring_seat.stp
+Front lower arm left,1,"3D print, nylon",PA12 CF,hinge bores reamed,1_3D_print/SLS_nylon/Front_lower_arm_left.stp
+Front lower arm right,1,"3D print, nylon",PA12 CF,hinge bores reamed,1_3D_print/SLS_nylon/Front_lower_arm_right.stp
+Front lower hinge pin left,1,cut from stock,silver steel h6,ground rod 3 mm,4_Cut_from_stock/Front_lower_hinge_pin_left.stp
+Front lower hinge pin right,1,cut from stock,silver steel h6,ground rod 3 mm,4_Cut_from_stock/Front_lower_hinge_pin_right.stp
+Front lower kingpin ball left,1,bought,"ball stud 6, M2.5",,6_Bought_parts_for_reference/Front_lower_kingpin_ball_left.stp
+Front lower kingpin ball right,1,bought,"ball stud 6, M2.5",,6_Bought_parts_for_reference/Front_lower_kingpin_ball_right.stp
+Front lower kingpin cap left,1,CNC milling,POM,"ball seat, slot for a wide driver",2_CNC_milling/Front_lower_kingpin_cap_left.stp
+Front lower kingpin cap right,1,CNC milling,POM,"ball seat, slot for a wide driver",2_CNC_milling/Front_lower_kingpin_cap_right.stp
+Front outdrive left,1,CNC milling,hardened steel,journal h6,2_CNC_milling/Front_outdrive_left.stp
+Front outdrive right,1,CNC milling,hardened steel,journal h6,2_CNC_milling/Front_outdrive_right.stp
+Front planet gear,2,CNC milling,"steel, straight bevel",or SLS PA12 for a display model,2_CNC_milling/Front_planet_gear.stp
+Front pushrod ball left,1,bought,ball stud 4.8 with long thread,,6_Bought_parts_for_reference/Front_pushrod_ball_left.stp
+Front pushrod ball right,1,bought,ball stud 4.8 with long thread,,6_Bought_parts_for_reference/Front_pushrod_ball_right.stp
+Front pushrod left,1,cut from stock,"steel rod M3, left / right thread",,4_Cut_from_stock/Front_pushrod_left.stp
+Front pushrod left end a,1,bought,moulded ball end for 4.8 balls,flat on both sides,6_Bought_parts_for_reference/Front_pushrod_left_end_a.stp
+Front pushrod left end b,1,bought,moulded ball end for 4.8 balls,flat on both sides,6_Bought_parts_for_reference/Front_pushrod_left_end_b.stp
+Front pushrod right,1,cut from stock,"steel rod M3, left / right thread",,4_Cut_from_stock/Front_pushrod_right.stp
+Front pushrod right end a,1,bought,moulded ball end for 4.8 balls,flat on both sides,6_Bought_parts_for_reference/Front_pushrod_right_end_a.stp
+Front pushrod right end b,1,bought,moulded ball end for 4.8 balls,flat on both sides,6_Bought_parts_for_reference/Front_pushrod_right_end_b.stp
+Front pushrod stud lower left,1,bought,"ball stud 4.8, M2.5",,6_Bought_parts_for_reference/Front_pushrod_stud_lower_left.stp
+Front pushrod stud lower right,1,bought,"ball stud 4.8, M2.5",,6_Bought_parts_for_reference/Front_pushrod_stud_lower_right.stp
+Front right bump stop,1,cut from stock,"polyurethane tube 6.4 x 2.1, 90 Shore A",cut to length,4_Cut_from_stock/Front_right_bump_stop.stp
+Front right damper body,1,turning,aluminium 7075-T6,"bore H8, hard anodised",3_Turning/Front_right_damper_body.stp
+Front right damper cap,1,turning,aluminium 7075-T6,,3_Turning/Front_right_damper_cap.stp
+Front right damper rod end,1,"3D print, nylon",PA12 GF,thread M2 for the rod,1_3D_print/SLS_nylon/Front_right_damper_rod_end.stp
+Front right damper shaft,1,cut from stock,"ground steel h6, 2 mm",,4_Cut_from_stock/Front_right_damper_shaft.stp
+Front right spring,1,spring or wire,spring steel EN 10270-1,wire and coils from the model,5_Springs_and_wire/Front_right_spring.stp
+Front right spring collar,1,CNC milling,aluminium 7075-T6,clamped on the damper body,2_CNC_milling/Front_right_spring_collar.stp
+Front right spring seat,1,turning,aluminium 7075-T6,,3_Turning/Front_right_spring_seat.stp
+Front rocker left,1,CNC milling,aluminium 7075-T6,,2_CNC_milling/Front_rocker_left.stp
+Front rocker right,1,CNC milling,aluminium 7075-T6,,2_CNC_milling/Front_rocker_right.stp
+Front rocker shaft left,1,turning,hardened steel h6,,3_Turning/Front_rocker_shaft_left.stp
+Front rocker shaft right,1,turning,hardened steel h6,,3_Turning/Front_rocker_shaft_right.stp
+Front sun gear left,1,CNC milling,"steel, straight bevel",or SLS PA12 for a display model,2_CNC_milling/Front_sun_gear_left.stp
+Front sun gear right,1,CNC milling,"steel, straight bevel",or SLS PA12 for a display model,2_CNC_milling/Front_sun_gear_right.stp
+Front tower inner,1,cut from stock,"carbon plate 2 mm, milled",countersinks from the front,4_Cut_from_stock/Front_tower_inner.stp
+Front tower outer,1,CNC milling,aluminium 7075-T6,,2_CNC_milling/Front_tower_outer.stp
+Front tyre left,1,bought,foam or rubber tyre,"glued on the rim, or print in TPU 60A",6_Bought_parts_for_reference/Front_tyre_left.stp
+Front tyre right,1,bought,foam or rubber tyre,"glued on the rim, or print in TPU 60A",6_Bought_parts_for_reference/Front_tyre_right.stp
+Front upper arm left,1,"3D print, nylon",PA12 CF,hinge bores reamed,1_3D_print/SLS_nylon/Front_upper_arm_left.stp
+Front upper arm right,1,"3D print, nylon",PA12 CF,hinge bores reamed,1_3D_print/SLS_nylon/Front_upper_arm_right.stp
+Front upper hinge pin left,1,cut from stock,silver steel h6,ground rod 3 mm,4_Cut_from_stock/Front_upper_hinge_pin_left.stp
+Front upper hinge pin right,1,cut from stock,silver steel h6,ground rod 3 mm,4_Cut_from_stock/Front_upper_hinge_pin_right.stp
+Front upper kingpin ball left,1,bought,"ball stud 6, M2.5",,6_Bought_parts_for_reference/Front_upper_kingpin_ball_left.stp
+Front upper kingpin ball right,1,bought,"ball stud 6, M2.5",,6_Bought_parts_for_reference/Front_upper_kingpin_ball_right.stp
+Front upper kingpin cap left,1,CNC milling,POM,"ball seat, slot for a wide driver",2_CNC_milling/Front_upper_kingpin_cap_left.stp
+Front upper kingpin cap right,1,CNC milling,POM,"ball seat, slot for a wide driver",2_CNC_milling/Front_upper_kingpin_cap_right.stp
+Front upright left,1,CNC milling,aluminium 7075-T6,bearing seats H7,2_CNC_milling/Front_upright_left.stp
+Front upright right,1,CNC milling,aluminium 7075-T6,bearing seats H7,2_CNC_milling/Front_upright_right.stp
+Front wheel hex left,1,CNC milling,aluminium 7075-T6,,2_CNC_milling/Front_wheel_hex_left.stp
+Front wheel hex right,1,CNC milling,aluminium 7075-T6,,2_CNC_milling/Front_wheel_hex_right.stp
+Front wheel left,1,CNC milling,"aluminium 7075-T6, or SLS PA12 GF","five axis milling, natural silver finish",2_CNC_milling/Front_wheel_left.stp
+Front wheel right,1,CNC milling,"aluminium 7075-T6, or SLS PA12 GF","five axis milling, natural silver finish",2_CNC_milling/Front_wheel_right.stp
+Fuel line,1,bought,silicone tube 2.6 x 4.6,,6_Bought_parts_for_reference/Fuel_line.stp
+Fuel outlet nipple,1,bought,"fuel nipple M3, brass",RC shop,6_Bought_parts_for_reference/Fuel_outlet_nipple.stp
+Fuel pick-up filter,1,bought,sintered bronze filter,,6_Bought_parts_for_reference/Fuel_pick_up_filter.stp
+Fuel tank body,1,"3D print, resin","clear tough resin, fuel resistant coating",,1_3D_print/SLA_resin/Fuel_tank_body.stp
+Fuel tank lid,1,"3D print, nylon","PA12, sealed",,1_3D_print/SLS_nylon/Fuel_tank_lid.stp
+Glow coil,1,bought,turbo glow plug M8x0.75,"hot, for .12 engines",6_Bought_parts_for_reference/Glow_coil.stp
+Glow plug turbo M8x0.75,1,bought,turbo glow plug M8x0.75,"hot, for .12 engines",6_Bought_parts_for_reference/Glow_plug_turbo_M8x0.75.stp
+Head gasket,1,cut from stock,copper sheet 0.2 mm,sets the squish,4_Cut_from_stock/Head_gasket.stp
+Heat sink head,1,CNC milling,"aluminium 6061, orange anodised","fins 2 mm, gaps 2 mm",2_CNC_milling/Heat_sink_head.stp
+Jackshaft,1,turning,hardened steel h6,,3_Turning/Jackshaft.stp
+Jackshaft bearing left 6x12x4,1,bought,ball bearing 6x12x4,RC size,6_Bought_parts_for_reference/Jackshaft_bearing_left_6x12x4.stp
+Jackshaft bearing right 6x12x4,1,bought,ball bearing 6x12x4,RC size,6_Bought_parts_for_reference/Jackshaft_bearing_right_6x12x4.stp
+Jackshaft support left,1,CNC milling,aluminium 7075-T6,bearing seats H7,2_CNC_milling/Jackshaft_support_left.stp
+Layshaft,1,turning,hardened steel h6,,3_Turning/Layshaft.stp
+Layshaft bearing left 6x12x4,1,bought,ball bearing 6x12x4,RC size,6_Bought_parts_for_reference/Layshaft_bearing_left_6x12x4.stp
+Layshaft bearing right 6x12x4,1,bought,ball bearing 6x12x4,RC size,6_Bought_parts_for_reference/Layshaft_bearing_right_6x12x4.stp
+Layshaft support left,1,CNC milling,aluminium 7075-T6,bearing seats H7,2_CNC_milling/Layshaft_support_left.stp
+Lead clip,1,"3D print, nylon",PA12,snaps on the 8 mm tube,1_3D_print/SLS_nylon/Lead_clip.stp
+Lock pin front 2x10,1,bought,dowel pin 2 x 10,,6_Bought_parts_for_reference/Lock_pin_front_2x10.stp
+Lock pin rear left 2x10,1,bought,dowel pin 2 x 10,,6_Bought_parts_for_reference/Lock_pin_rear_left_2x10.stp
+Lock pin rear right 2x10,1,bought,dowel pin 2 x 10,,6_Bought_parts_for_reference/Lock_pin_rear_right_2x10.stp
+Lock spring washer front,1,bought,"spring washer DIN 137, 5 mm",,6_Bought_parts_for_reference/Lock_spring_washer_front.stp
+Lock spring washer rear left,1,bought,"spring washer DIN 137, 5 mm",,6_Bought_parts_for_reference/Lock_spring_washer_rear_left.stp
+Lock spring washer rear right,1,bought,"spring washer DIN 137, 5 mm",,6_Bought_parts_for_reference/Lock_spring_washer_rear_right.stp
+Lock stud front,1,turning,hardened steel,"slot for a screwdriver or a coin, a quarter turn opens",3_Turning/Lock_stud_front.stp
+Lock stud rear left,1,turning,hardened steel,"slot for a screwdriver or a coin, a quarter turn opens",3_Turning/Lock_stud_rear_left.stp
+Lock stud rear right,1,turning,hardened steel,"slot for a screwdriver or a coin, a quarter turn opens",3_Turning/Lock_stud_rear_right.stp
+Low speed needle,1,turning,"brass housing, steel needle",M4 fine thread,3_Turning/Low_speed_needle.stp
+Main bearing front 7x17x5,1,bought,ball bearing 7x17x5,"engine bearing, check the size with the supplier",6_Bought_parts_for_reference/Main_bearing_front_7x17x5.stp
+Main bearing rear 12x21x5,1,bought,ball bearing 12x21x5,"engine bearing, check the size with the supplier",6_Bought_parts_for_reference/Main_bearing_rear_12x21x5.stp
+Main needle,1,turning,"brass housing, steel needle",M4 fine thread,3_Turning/Main_needle.stp
+Main needle housing,1,turning,"brass housing, steel needle",M4 fine thread,3_Turning/Main_needle_housing.stp
+One-way bearing 6x10x8,1,bought,one-way needle bearing 6x10x8,RC size,6_Bought_parts_for_reference/One_way_bearing_6x10x8.stp
+Pin button front,1,turning,PTFE,keeps the pin off the sleeve,3_Turning/Pin_button_front.stp
+Pin button rear,1,turning,PTFE,keeps the pin off the sleeve,3_Turning/Pin_button_rear.stp
+Pinion cluster 23T 18T,1,CNC milling,"hardened steel, module 0.8",bearing seat M7,2_CNC_milling/Pinion_cluster_23T_18T.stp
+Pipe hanger,1,"3D print, nylon",PA12 GF,,1_3D_print/SLS_nylon/Pipe_hanger.stp
+Pipe hanger pad,1,"3D print, resin",silicone or flexible resin,,1_3D_print/SLA_resin/Pipe_hanger_pad.stp
+Pipe pressure nipple,1,bought,"fuel nipple M3, brass",RC shop,6_Bought_parts_for_reference/Pipe_pressure_nipple.stp
+Piston,1,turning,aluminium AlSi18,"lapped to the sleeve, 0.000 to 0.003 taper fit",3_Turning/Piston.stp
+Piston pin 4x9,1,cut from stock,hardened steel h5,solid pin 4 mm,4_Cut_from_stock/Piston_pin_4x9.stp
+Pressure line,1,bought,silicone tube 2.6 x 4.6,,6_Bought_parts_for_reference/Pressure_line.stp
+Pressure nipple,1,bought,"fuel nipple M3, brass",RC shop,6_Bought_parts_for_reference/Pressure_nipple.stp
+Rear axle left,1,turning,hardened steel h6,,3_Turning/Rear_axle_left.stp
+Rear axle right,1,turning,hardened steel h6,,3_Turning/Rear_axle_right.stp
+Rear belt,1,bought,"toothed belt, 3 mm pitch, 5 wide","81, 113 and 65 teeth",6_Bought_parts_for_reference/Rear_belt.stp
+Rear bulkhead lower left,1,CNC milling,aluminium 7075-T6,bearing seats H7,2_CNC_milling/Rear_bulkhead_lower_left.stp
+Rear bulkhead lower right,1,CNC milling,aluminium 7075-T6,bearing seats H7,2_CNC_milling/Rear_bulkhead_lower_right.stp
+Rear bulkhead upper left,1,CNC milling,aluminium 7075-T6,bearing seats H7,2_CNC_milling/Rear_bulkhead_upper_left.stp
+Rear bulkhead upper right,1,CNC milling,aluminium 7075-T6,bearing seats H7,2_CNC_milling/Rear_bulkhead_upper_right.stp
+Rear camber link left,1,cut from stock,"steel rod M3, left / right thread",,4_Cut_from_stock/Rear_camber_link_left.stp
+Rear camber link left end a,1,bought,moulded ball end for 4.8 balls,flat on both sides,6_Bought_parts_for_reference/Rear_camber_link_left_end_a.stp
+Rear camber link left end b,1,bought,moulded ball end for 4.8 balls,flat on both sides,6_Bought_parts_for_reference/Rear_camber_link_left_end_b.stp
+Rear camber link right,1,cut from stock,"steel rod M3, left / right thread",,4_Cut_from_stock/Rear_camber_link_right.stp
+Rear camber link right end a,1,bought,moulded ball end for 4.8 balls,flat on both sides,6_Bought_parts_for_reference/Rear_camber_link_right_end_a.stp
+Rear camber link right end b,1,bought,moulded ball end for 4.8 balls,flat on both sides,6_Bought_parts_for_reference/Rear_camber_link_right_end_b.stp
+Rear camber stud inner left,1,bought,"ball stud 4.8, M2.5",,6_Bought_parts_for_reference/Rear_camber_stud_inner_left.stp
+Rear camber stud inner right,1,bought,"ball stud 4.8, M2.5",,6_Bought_parts_for_reference/Rear_camber_stud_inner_right.stp
+Rear camber stud outer left,1,bought,"ball stud 4.8, M2.5",,6_Bought_parts_for_reference/Rear_camber_stud_outer_left.stp
+Rear camber stud outer right,1,bought,"ball stud 4.8, M2.5",,6_Bought_parts_for_reference/Rear_camber_stud_outer_right.stp
+Rear centre lock nut left M8x1,1,CNC milling,"aluminium 7075-T6, dark silver anodised","M8x1, 12 mm hexagon, left-hand thread on the right side",2_CNC_milling/Rear_centre_lock_nut_left_M8x1.stp
+Rear centre lock nut right M8x1,1,CNC milling,"aluminium 7075-T6, dark silver anodised","M8x1, 12 mm hexagon, left-hand thread on the right side",2_CNC_milling/Rear_centre_lock_nut_right_M8x1.stp
+Rear centre lock ring left,1,turning,"aluminium 7075-T6, amber anodised","cone ring, bore 12.2 mm, sits loose on the sleeve of the nut",3_Turning/Rear_centre_lock_ring_left.stp
+Rear centre lock ring right,1,turning,"aluminium 7075-T6, amber anodised","cone ring, bore 12.2 mm, sits loose on the sleeve of the nut",3_Turning/Rear_centre_lock_ring_right.stp
+Rear corner block left,1,CNC milling,aluminium 7075-T6,,2_CNC_milling/Rear_corner_block_left.stp
+Rear corner block right,1,CNC milling,aluminium 7075-T6,,2_CNC_milling/Rear_corner_block_right.stp
+Rear damper screw lower left,1,bought,class 12.9 steel,"ISO metric, McMaster-Carr or RC shop",6_Bought_parts_for_reference/Rear_damper_screw_lower_left.stp
+Rear damper screw lower right,1,bought,class 12.9 steel,"ISO metric, McMaster-Carr or RC shop",6_Bought_parts_for_reference/Rear_damper_screw_lower_right.stp
+Rear damper screw upper left,1,bought,class 12.9 steel,"ISO metric, McMaster-Carr or RC shop",6_Bought_parts_for_reference/Rear_damper_screw_upper_left.stp
+Rear damper screw upper right,1,bought,class 12.9 steel,"ISO metric, McMaster-Carr or RC shop",6_Bought_parts_for_reference/Rear_damper_screw_upper_right.stp
+Rear damper spacer left,1,turning,aluminium 7075-T6,,3_Turning/Rear_damper_spacer_left.stp
+Rear damper spacer right,1,turning,aluminium 7075-T6,,3_Turning/Rear_damper_spacer_right.stp
+Rear deck,1,cut from stock,"carbon plate 2.6 mm, milled",,4_Cut_from_stock/Rear_deck.stp
+Rear diff bearing left 10x15x4,1,bought,ball bearing 10x15x4 (6700),RC size,6_Bought_parts_for_reference/Rear_diff_bearing_left_10x15x4.stp
+Rear diff bearing right 10x15x4,1,bought,ball bearing 10x15x4 (6700),RC size,6_Bought_parts_for_reference/Rear_diff_bearing_right_10x15x4.stp
+Rear diff cover left,1,CNC milling,"aluminium 7075-T6, or SLS PA12 GF",,2_CNC_milling/Rear_diff_cover_left.stp
+Rear diff cover right,1,CNC milling,"aluminium 7075-T6, or SLS PA12 GF",,2_CNC_milling/Rear_diff_cover_right.stp
+Rear diff cross pin,1,cut from stock,silver steel h6,ground rod 2.5 mm,4_Cut_from_stock/Rear_diff_cross_pin.stp
+Rear diff pulley 39T,1,"3D print, nylon","PA12 GF, or aluminium 7075-T6 by CNC",bore H7 when milled,1_3D_print/SLS_nylon/Rear_diff_pulley_39T.stp
+Rear dogbone left,1,CNC milling,spring steel 51CrV4,,2_CNC_milling/Rear_dogbone_left.stp
+Rear dogbone right,1,CNC milling,spring steel 51CrV4,,2_CNC_milling/Rear_dogbone_right.stp
+Rear drive pulley 19T,1,"3D print, nylon","PA12 GF, or aluminium 7075-T6 by CNC",bore H7 when milled,1_3D_print/SLS_nylon/Rear_drive_pulley_19T.stp
+Rear hub bearing inner left 15x21x4,1,bought,ball bearing 15x21x4 (6702),RC size,6_Bought_parts_for_reference/Rear_hub_bearing_inner_left_15x21x4.stp
+Rear hub bearing inner right 15x21x4,1,bought,ball bearing 15x21x4 (6702),RC size,6_Bought_parts_for_reference/Rear_hub_bearing_inner_right_15x21x4.stp
+Rear hub bearing outer left 12x18x4,1,bought,ball bearing 12x18x4 (6701),RC size,6_Bought_parts_for_reference/Rear_hub_bearing_outer_left_12x18x4.stp
+Rear hub bearing outer right 12x18x4,1,bought,ball bearing 12x18x4 (6701),RC size,6_Bought_parts_for_reference/Rear_hub_bearing_outer_right_12x18x4.stp
+Rear inner hinge pin left,1,cut from stock,silver steel h6,ground rod 3 mm,4_Cut_from_stock/Rear_inner_hinge_pin_left.stp
+Rear inner hinge pin right,1,cut from stock,silver steel h6,ground rod 3 mm,4_Cut_from_stock/Rear_inner_hinge_pin_right.stp
+Rear left bump stop,1,cut from stock,"polyurethane tube 6.4 x 2.1, 90 Shore A",cut to length,4_Cut_from_stock/Rear_left_bump_stop.stp
+Rear left damper body,1,turning,aluminium 7075-T6,"bore H8, hard anodised",3_Turning/Rear_left_damper_body.stp
+Rear left damper cap,1,turning,aluminium 7075-T6,,3_Turning/Rear_left_damper_cap.stp
+Rear left damper rod end,1,"3D print, nylon",PA12 GF,thread M2 for the rod,1_3D_print/SLS_nylon/Rear_left_damper_rod_end.stp
+Rear left damper shaft,1,cut from stock,"ground steel h6, 2 mm",,4_Cut_from_stock/Rear_left_damper_shaft.stp
+Rear left spring,1,spring or wire,spring steel EN 10270-1,wire and coils from the model,5_Springs_and_wire/Rear_left_spring.stp
+Rear left spring collar,1,CNC milling,aluminium 7075-T6,clamped on the damper body,2_CNC_milling/Rear_left_spring_collar.stp
+Rear left spring seat,1,turning,aluminium 7075-T6,,3_Turning/Rear_left_spring_seat.stp
+Rear lower arm left,1,"3D print, nylon",PA12 CF,hinge bores reamed,1_3D_print/SLS_nylon/Rear_lower_arm_left.stp
+Rear lower arm right,1,"3D print, nylon",PA12 CF,hinge bores reamed,1_3D_print/SLS_nylon/Rear_lower_arm_right.stp
+Rear outdrive left,1,CNC milling,hardened steel,journal h6,2_CNC_milling/Rear_outdrive_left.stp
+Rear outdrive right,1,CNC milling,hardened steel,journal h6,2_CNC_milling/Rear_outdrive_right.stp
+Rear outer hinge pin left,1,cut from stock,silver steel h6,ground rod 3 mm,4_Cut_from_stock/Rear_outer_hinge_pin_left.stp
+Rear outer hinge pin right,1,cut from stock,silver steel h6,ground rod 3 mm,4_Cut_from_stock/Rear_outer_hinge_pin_right.stp
+Rear planet gear,2,CNC milling,"steel, straight bevel",or SLS PA12 for a display model,2_CNC_milling/Rear_planet_gear.stp
+Rear plate,1,cut from stock,"carbon plate 3 mm, milled",,4_Cut_from_stock/Rear_plate.stp
+Rear pushrod ball left,1,bought,ball stud 4.8 with long thread,,6_Bought_parts_for_reference/Rear_pushrod_ball_left.stp
+Rear pushrod ball right,1,bought,ball stud 4.8 with long thread,,6_Bought_parts_for_reference/Rear_pushrod_ball_right.stp
+Rear pushrod left,1,cut from stock,"steel rod M3, left / right thread",,4_Cut_from_stock/Rear_pushrod_left.stp
+Rear pushrod left end a,1,bought,moulded ball end for 4.8 balls,flat on both sides,6_Bought_parts_for_reference/Rear_pushrod_left_end_a.stp
+Rear pushrod left end b,1,bought,moulded ball end for 4.8 balls,flat on both sides,6_Bought_parts_for_reference/Rear_pushrod_left_end_b.stp
+Rear pushrod right,1,cut from stock,"steel rod M3, left / right thread",,4_Cut_from_stock/Rear_pushrod_right.stp
+Rear pushrod right end a,1,bought,moulded ball end for 4.8 balls,flat on both sides,6_Bought_parts_for_reference/Rear_pushrod_right_end_a.stp
+Rear pushrod right end b,1,bought,moulded ball end for 4.8 balls,flat on both sides,6_Bought_parts_for_reference/Rear_pushrod_right_end_b.stp
+Rear pushrod stud lower left,1,bought,"ball stud 4.8, M2.5",,6_Bought_parts_for_reference/Rear_pushrod_stud_lower_left.stp
+Rear pushrod stud lower right,1,bought,"ball stud 4.8, M2.5",,6_Bought_parts_for_reference/Rear_pushrod_stud_lower_right.stp
+Rear right bump stop,1,cut from stock,"polyurethane tube 6.4 x 2.1, 90 Shore A",cut to length,4_Cut_from_stock/Rear_right_bump_stop.stp
+Rear right damper body,1,turning,aluminium 7075-T6,"bore H8, hard anodised",3_Turning/Rear_right_damper_body.stp
+Rear right damper cap,1,turning,aluminium 7075-T6,,3_Turning/Rear_right_damper_cap.stp
+Rear right damper rod end,1,"3D print, nylon",PA12 GF,thread M2 for the rod,1_3D_print/SLS_nylon/Rear_right_damper_rod_end.stp
+Rear right damper shaft,1,cut from stock,"ground steel h6, 2 mm",,4_Cut_from_stock/Rear_right_damper_shaft.stp
+Rear right spring,1,spring or wire,spring steel EN 10270-1,wire and coils from the model,5_Springs_and_wire/Rear_right_spring.stp
+Rear right spring collar,1,CNC milling,aluminium 7075-T6,clamped on the damper body,2_CNC_milling/Rear_right_spring_collar.stp
+Rear right spring seat,1,turning,aluminium 7075-T6,,3_Turning/Rear_right_spring_seat.stp
+Rear rocker left,1,CNC milling,aluminium 7075-T6,,2_CNC_milling/Rear_rocker_left.stp
+Rear rocker right,1,CNC milling,aluminium 7075-T6,,2_CNC_milling/Rear_rocker_right.stp
+Rear rocker shaft left,1,turning,hardened steel h6,,3_Turning/Rear_rocker_shaft_left.stp
+Rear rocker shaft right,1,turning,hardened steel h6,,3_Turning/Rear_rocker_shaft_right.stp
+Rear sun gear left,1,CNC milling,"steel, straight bevel",or SLS PA12 for a display model,2_CNC_milling/Rear_sun_gear_left.stp
+Rear sun gear right,1,CNC milling,"steel, straight bevel",or SLS PA12 for a display model,2_CNC_milling/Rear_sun_gear_right.stp
+Rear tower,1,CNC milling,aluminium 7075-T6,,2_CNC_milling/Rear_tower.stp
+Rear tyre left,1,bought,foam or rubber tyre,"glued on the rim, or print in TPU 60A",6_Bought_parts_for_reference/Rear_tyre_left.stp
+Rear tyre right,1,bought,foam or rubber tyre,"glued on the rim, or print in TPU 60A",6_Bought_parts_for_reference/Rear_tyre_right.stp
+Rear upright left,1,CNC milling,aluminium 7075-T6,bearing seats H7,2_CNC_milling/Rear_upright_left.stp
+Rear upright right,1,CNC milling,aluminium 7075-T6,bearing seats H7,2_CNC_milling/Rear_upright_right.stp
+Rear wheel hex left,1,CNC milling,aluminium 7075-T6,,2_CNC_milling/Rear_wheel_hex_left.stp
+Rear wheel hex right,1,CNC milling,aluminium 7075-T6,,2_CNC_milling/Rear_wheel_hex_right.stp
+Rear wheel left,1,CNC milling,"aluminium 7075-T6, or SLS PA12 GF","five axis milling, natural silver finish",2_CNC_milling/Rear_wheel_left.stp
+Rear wheel right,1,CNC milling,"aluminium 7075-T6, or SLS PA12 GF","five axis milling, natural silver finish",2_CNC_milling/Rear_wheel_right.stp
+Receiver Sanwa RX-493i size,1,bought,receiver 26 x 23.2 x 14 mm,RX-493i size,6_Bought_parts_for_reference/Receiver_Sanwa_RX_493i_size.stp
+Receiver battery LiFe,1,bought,"LiFe 6.6 V 1600 mAh, 84.5 x 29.8 x 16.5 mm",,6_Bought_parts_for_reference/Receiver_battery_LiFe.stp
+Receiver box,1,"3D print, nylon",PA12,lid 0.15 mm clearance,1_3D_print/SLS_nylon/Receiver_box.stp
+Receiver box lid,1,"3D print, nylon",PA12,lid 0.15 mm clearance,1_3D_print/SLS_nylon/Receiver_box_lid.stp
+Second gear bearing 6x10x3 a,1,bought,ball bearing 6x10x3,RC size,6_Bought_parts_for_reference/Second_gear_bearing_6x10x3_a.stp
+Second gear bearing 6x10x3 b,1,bought,ball bearing 6x10x3,RC size,6_Bought_parts_for_reference/Second_gear_bearing_6x10x3_b.stp
+Second gear shoe low,1,CNC milling,steel,,2_CNC_milling/Second_gear_shoe_low.stp
+Second gear shoe top,1,CNC milling,steel,,2_CNC_milling/Second_gear_shoe_top.stp
+Servo link,1,cut from stock,steel rod M3,,4_Cut_from_stock/Servo_link.stp
+Servo link end a,1,bought,moulded ball end for 4.8 balls,flat on both sides,6_Bought_parts_for_reference/Servo_link_end_a.stp
+Servo link end b,1,bought,moulded ball end for 4.8 balls,flat on both sides,6_Bought_parts_for_reference/Servo_link_end_b.stp
+Servo link stud front,1,bought,"ball stud 4.8, M2.5",,6_Bought_parts_for_reference/Servo_link_stud_front.stp
+Servo link stud rear,1,bought,"ball stud 4.8, M2.5",,6_Bought_parts_for_reference/Servo_link_stud_rear.stp
+Servo post,2,CNC milling,aluminium 7075-T6,,2_CNC_milling/Servo_post.stp
+Shaft housing front,1,CNC milling,aluminium 7075-T6,bearing seats H7,2_CNC_milling/Shaft_housing_front.stp
+Shaft housing rear,1,CNC milling,aluminium 7075-T6,bearing seats H7,2_CNC_milling/Shaft_housing_rear.stp
+Shoe carrier,1,CNC milling,aluminium 7075-T6,,2_CNC_milling/Shoe_carrier.stp
+Side belt,1,bought,"toothed belt, 3 mm pitch, 5 wide","81, 113 and 65 teeth",6_Bought_parts_for_reference/Side_belt.stp
+Side drive pulley 20T,1,"3D print, nylon","PA12 GF, or aluminium 7075-T6 by CNC",bore H7 when milled,1_3D_print/SLS_nylon/Side_drive_pulley_20T.stp
+Side driven pulley 20T,1,"3D print, nylon","PA12 GF, or aluminium 7075-T6 by CNC",bore H7 when milled,1_3D_print/SLS_nylon/Side_driven_pulley_20T.stp
+Side plate left,1,CNC milling,"aluminium 6061-T6, L-shaped, milled in one piece",,2_CNC_milling/Side_plate_left.stp
+Side plate nut M3 nyloc,10,bought,"M3 nut, class 8",ISO metric,6_Bought_parts_for_reference/Side_plate_nut_M3_nyloc.stp
+Side plate right,1,CNC milling,"aluminium 6061-T6, L-shaped, milled in one piece",the two housing seats need the milled version,2_CNC_milling/Side_plate_right.stp
+Slide O-ring,1,bought,FKM O-ring,size from the model,6_Bought_parts_for_reference/Slide_O_ring.stp
+Spur gear 52T second,1,"3D print, nylon","PA12 GF, or POM by CNC",backlash 0.1 mm in the model,1_3D_print/SLS_nylon/Spur_gear_52T_second.stp
+Spur gear 57T first,1,"3D print, nylon","PA12 GF, or POM by CNC",backlash 0.1 mm in the model,1_3D_print/SLS_nylon/Spur_gear_57T_first.stp
+Steering servo,1,bought,"low profile servo 40.8 x 20.2 x 25.4 mm, 25T",Savox SC-1252MG size,6_Bought_parts_for_reference/Steering_servo.stp
+Steering servo horn,1,CNC milling,aluminium 7075-T6,"25T spline: broach, or use a bought horn",2_CNC_milling/Steering_servo_horn.stp
+Steering servo lead,1,bought,servo wire,,6_Bought_parts_for_reference/Steering_servo_lead.stp
+Tail pipe 6x0.65,1,cut from stock,"steel tube 6 x 0.65, bent",bend radius 7 and 12 mm,4_Cut_from_stock/Tail_pipe_6x0.65.stp
+Tail pipe clip,1,"3D print, nylon",PA12 GF,,1_3D_print/SLS_nylon/Tail_pipe_clip.stp
+Tail pipe coupler,1,cut from stock,silicone tube 6 x 10,,4_Cut_from_stock/Tail_pipe_coupler.stp
+Tail pipe front 6x0.65,1,cut from stock,"steel tube 6 x 0.65, bent",bend radius 7 and 12 mm,4_Cut_from_stock/Tail_pipe_front_6x0.65.stp
+Tank grommet,2,bought,rubber grommet,or print in TPU,6_Bought_parts_for_reference/Tank_grommet.stp
+Tank lid O-ring,1,bought,FKM O-ring,size from the model,6_Bought_parts_for_reference/Tank_lid_O_ring.stp
+Tank nut M3 nyloc,2,bought,"M3 nut, class 8",ISO metric,6_Bought_parts_for_reference/Tank_nut_M3_nyloc.stp
+Throttle ball,1,bought,"ball stud 4.8, M2.5",,6_Bought_parts_for_reference/Throttle_ball.stp
+Throttle link,1,cut from stock,steel rod M2,,4_Cut_from_stock/Throttle_link.stp
+Throttle link end carburettor,1,bought,moulded ball end for 4.8 balls,flat on both sides,6_Bought_parts_for_reference/Throttle_link_end_carburettor.stp
+Throttle link end servo,1,bought,moulded ball end for 4.8 balls,flat on both sides,6_Bought_parts_for_reference/Throttle_link_end_servo.stp
+Throttle servo,1,bought,"low profile servo 40.8 x 20.2 x 25.4 mm, 25T",Savox SC-1252MG size,6_Bought_parts_for_reference/Throttle_servo.stp
+Throttle servo horn,1,CNC milling,aluminium 7075-T6,"25T spline: broach, or use a bought horn",2_CNC_milling/Throttle_servo_horn.stp
+Throttle servo lead,1,bought,servo wire,,6_Bought_parts_for_reference/Throttle_servo_lead.stp
+Throttle servo post,2,CNC milling,aluminium 7075-T6,,2_CNC_milling/Throttle_servo_post.stp
+Throttle slide,1,turning,"steel, ground",g6 to the bore,3_Turning/Throttle_slide.stp
+Thrust ball cage,1,bought,thrust bearing 6x12,with both washers,6_Bought_parts_for_reference/Thrust_ball_cage.stp
+Thrust washer,2,bought,thrust bearing 6x12,part of the set,6_Bought_parts_for_reference/Thrust_washer.stp
+Tie rod left,1,cut from stock,"steel rod M3, left / right thread",,4_Cut_from_stock/Tie_rod_left.stp
+Tie rod left end a,1,bought,moulded ball end for 4.8 balls,flat on both sides,6_Bought_parts_for_reference/Tie_rod_left_end_a.stp
+Tie rod left end b,1,bought,moulded ball end for 4.8 balls,flat on both sides,6_Bought_parts_for_reference/Tie_rod_left_end_b.stp
+Tie rod right,1,cut from stock,"steel rod M3, left / right thread",,4_Cut_from_stock/Tie_rod_right.stp
+Tie rod right end a,1,bought,moulded ball end for 4.8 balls,flat on both sides,6_Bought_parts_for_reference/Tie_rod_right_end_a.stp
+Tie rod right end b,1,bought,moulded ball end for 4.8 balls,flat on both sides,6_Bought_parts_for_reference/Tie_rod_right_end_b.stp
+Tie rod stud inner left,1,bought,"ball stud 4.8, M2.5",,6_Bought_parts_for_reference/Tie_rod_stud_inner_left.stp
+Tie rod stud inner right,1,bought,"ball stud 4.8, M2.5",,6_Bought_parts_for_reference/Tie_rod_stud_inner_right.stp
+Tie rod stud outer left,1,bought,"ball stud 4.8, M2.5",,6_Bought_parts_for_reference/Tie_rod_stud_outer_left.stp
+Tie rod stud outer right,1,bought,"ball stud 4.8, M2.5",,6_Bought_parts_for_reference/Tie_rod_stud_outer_right.stp
+Tuned pipe,1,turning,"aluminium 6061, two halves welded",or metal 3D print AlSi10Mg,3_Turning/Tuned_pipe.stp
+Wing end plate left,1,CNC milling,"carbon plate 3.5 mm, milled",two M2.5 countersunk screws from outside,2_CNC_milling/Wing_end_plate_left.stp
+Wing end plate right,1,CNC milling,"carbon plate 3.5 mm, milled",two M2.5 countersunk screws from outside,2_CNC_milling/Wing_end_plate_right.stp
+Wing flap,1,CNC milling,"carbon, or SLS PA12 CF","painted matt dark grey, lettering SHIBAYAMA RACING (Michroma, 0.2 mm film, deliver/logo) as a black sticker",2_CNC_milling/Wing_flap.stp
+Wing flap pin left 2x10,1,bought,dowel pin 2 x 10,,6_Bought_parts_for_reference/Wing_flap_pin_left_2x10.stp
+Wing flap pin right 2x10,1,bought,dowel pin 2 x 10,,6_Bought_parts_for_reference/Wing_flap_pin_right_2x10.stp
+Wing main plane,1,CNC milling,"carbon, or SLS PA12 CF",rail under each end for the end plate screws,2_CNC_milling/Wing_main_plane.stp
+Wing strut left,1,CNC milling,aluminium 7075-T6,foot follows the skin,2_CNC_milling/Wing_strut_left.stp
+Wing strut right,1,CNC milling,aluminium 7075-T6,foot follows the skin,2_CNC_milling/Wing_strut_right.stp
+ISO 7380 button head M2x6,1,bought,steel 12.9,ISO metric,
+ISO 7380 button head M2x8,2,bought,steel 12.9,ISO metric,
+ISO 7380 button head M2.5x6,17,bought,steel 12.9,ISO metric,
+ISO 7380 button head M2.5x8,6,bought,steel 12.9,ISO metric,
+ISO 7380 button head M3x6,11,bought,steel 12.9,McMaster-Carr 92095A179,
+ISO 7380 button head M3x8,16,bought,steel 12.9,ISO metric,
+ISO 7380 button head M3x10,4,bought,steel 12.9,ISO metric,
+ISO 10642 countersunk M2.5x8,10,bought,steel 12.9,ISO metric,
+ISO 10642 countersunk M3x6,6,bought,steel 12.9,ISO metric,
+ISO 10642 countersunk M3x8,35,bought,steel 12.9,ISO metric,
+ISO 10642 countersunk M3x12,12,bought,steel 12.9,ISO metric,
+ISO 10642 countersunk M3x20,2,bought,steel 12.9,ISO metric,
+ISO 4026 set screw M2x3,2,bought,steel 12.9,ISO metric,
+ISO 4026 set screw M2x4,2,bought,steel 12.9,ISO metric,
+ISO 4026 set screw M2.5x4,1,bought,steel 12.9,ISO metric,
+ISO 4026 set screw M3x3,1,bought,steel 12.9,ISO metric,
+ISO 4026 set screw M3x4,5,bought,steel 12.9,ISO metric,
+ISO 4762 socket head M2.5x8,4,bought,steel 12.9,ISO metric,
+ISO 4762 socket head M3x8,4,bought,steel 12.9,McMaster-Carr 91292A112,
+ISO 4762 socket head M3x10,4,bought,steel 12.9,ISO metric,
+ISO 4762 socket head M3x12,4,bought,steel 12.9,ISO metric,
+ISO 4762 socket head M3x20,8,bought,steel 12.9,ISO metric,

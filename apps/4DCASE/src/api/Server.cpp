@@ -1,0 +1,107 @@
+// 4D CASE — local JSON-RPC server (127.0.0.1 only). One JSON object per line:
+//   {"jsonrpc":"2.0","id":1,"method":"box","params":{"w":40}}
+// Requests are executed on the UI thread; the socket thread waits for the reply.
+#ifdef _WIN32
+#include <string>
+#include <set>
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <windows.h>
+#endif
+#include "api/Api.h"
+#include "app/App.h"
+#include "core/Log.h"
+#include "core/Util.h"
+#include <thread>
+#include <atomic>
+#include <future>
+#include <vector>
+#include <mutex>
+
+namespace c4d {
+namespace api {
+
+static std::atomic<bool> s_run{false};
+static std::atomic<int> s_inflight{0};
+static std::thread s_accept;
+#ifdef _WIN32
+static SOCKET s_listen = INVALID_SOCKET;
+
+static void client(SOCKET c) {
+    std::string buf;
+    char tmp[8192];
+    for (;;) {
+        int n = recv(c, tmp, sizeof tmp, 0);
+        if (n <= 0) break;
+        buf.append(tmp, n);
+        size_t nl;
+        while ((nl = buf.find('\n')) != std::string::npos) {
+            std::string line = trim(buf.substr(0, nl)); buf.erase(0, nl + 1);
+            if (line.empty()) continue;
+            json req, resp = {{"jsonrpc", "2.0"}};
+            try { req = json::parse(line); }
+            catch (...) { resp["id"] = nullptr; resp["error"] = {{"code", -32700}, {"message", "parse error"}}; std::string s = resp.dump() + "\n"; send(c, s.data(), (int)s.size(), 0); continue; }
+            resp["id"] = req.value("id", json());
+            std::string method = req.value("method", std::string());
+            json params = req.value("params", json::object());
+            auto prom = std::make_shared<std::promise<json>>();
+            auto fut = prom->get_future();
+            static const std::set<std::string> slow{"drawing", "import", "export", "doc.open", "doc.save", "feature.add", "mesh.split", "combine", "body.list", "export.parts", "part", "asm.check", "asm.sweep", "asm.bake", "view.film", "ui.film"};   // big models: minutes, not a hang
+            s_inflight++;
+            App::get().postRequest({method, params, [prom](const json& r) { prom->set_value(r); }});
+            json r;
+            if (fut.wait_for(std::chrono::seconds(slow.count(method) ? 1800 : 120)) == std::future_status::ready) r = fut.get();
+            else r = json{{"ok", false}, {"error", "timeout (UI busy)"}};
+            s_inflight--;
+            if (r.value("ok", false)) resp["result"] = r["result"];
+            else resp["error"] = {{"code", -32000}, {"message", r.value("error", std::string("error"))}};
+            std::string s = resp.dump() + "\n";
+            send(c, s.data(), (int)s.size(), 0);
+        }
+    }
+    closesocket(c);
+}
+#endif
+
+bool startServer(int port) {
+#ifdef _WIN32
+    if (s_run) return true;
+    WSADATA wd; if (WSAStartup(MAKEWORD(2, 2), &wd)) return false;
+    s_listen = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (s_listen == INVALID_SOCKET) return false;
+    sockaddr_in a{}; a.sin_family = AF_INET; a.sin_port = htons((u_short)port); a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    BOOL excl = TRUE; setsockopt(s_listen, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, (const char*)&excl, sizeof excl);
+    if (bind(s_listen, (sockaddr*)&a, sizeof a) || listen(s_listen, 8)) {
+        Log::warn("API server: port %d busy (another 4D CASE running?) — add-ins/MCP disabled for this instance", port);
+        closesocket(s_listen); s_listen = INVALID_SOCKET; return false;
+    }
+    s_run = true;
+    s_accept = std::thread([] {
+        while (s_run) {
+            SOCKET c = accept(s_listen, nullptr, nullptr);
+            if (c == INVALID_SOCKET) break;
+            std::thread(client, c).detach();
+        }
+    });
+    Log::info("API server listening on 127.0.0.1:%d (Python add-ins, MCP)", port);
+    return true;
+#else
+    return false;
+#endif
+}
+
+void stopServer() {
+#ifdef _WIN32
+    if (!s_run) return;
+    s_run = false;
+    closesocket(s_listen); s_listen = INVALID_SOCKET;
+    if (s_accept.joinable()) s_accept.join();
+    WSACleanup();
+#endif
+}
+
+bool pending() { return s_inflight > 0; }
+bool serverRunning() { return s_run; }
+
+} // namespace api
+} // namespace c4d

@@ -1,0 +1,689 @@
+{
+ "camera": {
+  "dist": 5.08449649810791,
+  "dof": false,
+  "focal": 50.0,
+  "focus": 5.08449649810791,
+  "fstop": 16.0,
+  "pitch": 6.0,
+  "target": [
+   0.0,
+   0.6214942932128906,
+   0.0
+  ],
+  "yaw": -28.0
+ },
+ "env": {
+  "bottom": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "hdri": "",
+  "hdriIntensity": 1.0,
+  "hdriRotation": 0.0,
+  "hdriVisible": false,
+  "horizon": [
+   0.012000000104308128,
+   0.012000000104308128,
+   0.012000000104308128
+  ],
+  "intensity": 1.0,
+  "top": [
+   0.019999999552965164,
+   0.019999999552965164,
+   0.019999999552965164
+  ]
+ },
+ "floor": {
+  "color": [
+   0.004999999888241291,
+   0.004999999888241291,
+   0.004999999888241291
+  ],
+  "enabled": true,
+  "fade": 3.2589614391326904,
+  "reflectivity": 1.0,
+  "roughness": 0.03999999910593033,
+  "y": 0.0
+ },
+ "format": "4dcase-rendering-scene/1",
+ "lights": [
+  {
+   "aimed": true,
+   "azimuth": -20.0,
+   "color": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "distance": 3.447906017303467,
+   "edge": 0.30000001192092896,
+   "elevation": 68.0,
+   "enabled": true,
+   "height": 1.6294807195663452,
+   "intensity": 7.0,
+   "name": "Top Softbox",
+   "roll": 0.0,
+   "target": [
+    0.0,
+    0.5593448281288147,
+    0.0
+   ],
+   "temperature": 6500.0,
+   "twoSided": false,
+   "type": 0,
+   "visible": false,
+   "width": 3.055276393890381,
+   "xform": [
+    0.9396926760673523,
+    2.620545780374073e-09,
+    0.3420201539993286,
+    0.0,
+    0.31711557507514954,
+    0.3746066093444824,
+    -0.8712679147720337,
+    0.0,
+    -0.12812301516532898,
+    0.9271839261054993,
+    0.35201507806777954,
+    0.0,
+    -0.44175615906715393,
+    3.756187677383423,
+    1.2137149572372437,
+    1.0
+   ]
+  },
+  {
+   "aimed": true,
+   "azimuth": 32.0,
+   "color": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "distance": 3.855276346206665,
+   "edge": 0.6000000238418579,
+   "elevation": 14.0,
+   "enabled": true,
+   "height": 1.222110629081726,
+   "intensity": 3.5,
+   "name": "Side Softbox",
+   "roll": 0.0,
+   "target": [
+    0.0,
+    0.5593448281288147,
+    0.0
+   ],
+   "temperature": 6500.0,
+   "twoSided": false,
+   "type": 0,
+   "visible": false,
+   "width": 3.6663315296173096,
+   "xform": [
+    0.8480480909347534,
+    -3.854575325590304e-09,
+    -0.5299192667007446,
+    0.0,
+    -0.12819907069206238,
+    0.9702957272529602,
+    -0.20516140758991241,
+    0.0,
+    0.5141783952713013,
+    0.24192188680171967,
+    0.8228574395179749,
+    0.0,
+    1.9822998046875,
+    1.492020606994629,
+    3.1723427772521973,
+    1.0
+   ]
+  },
+  {
+   "aimed": true,
+   "azimuth": 150.0,
+   "color": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "distance": 3.0442211627960205,
+   "edge": 0.15000000596046448,
+   "elevation": 25.0,
+   "enabled": true,
+   "height": 2.036850929260254,
+   "intensity": 18.0,
+   "name": "Rim Strip",
+   "roll": 0.0,
+   "target": [
+    0.0,
+    0.5593448281288147,
+    0.0
+   ],
+   "temperature": 6500.0,
+   "twoSided": false,
+   "type": 1,
+   "visible": false,
+   "width": 0.4073701798915863,
+   "xform": [
+    -0.8660253882408142,
+    6.130471241760915e-09,
+    -0.5000000596046448,
+    0.0,
+    -0.21130919456481934,
+    0.9063078165054321,
+    0.36599817872047424,
+    0.0,
+    0.45315396785736084,
+    0.4226183593273163,
+    -0.784885585308075,
+    0.0,
+    1.3795006275177002,
+    1.8458882570266724,
+    -2.3893651962280273,
+    1.0
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "baseColor": [
+    0.042311410620809675,
+    0.042311410620809675,
+    0.04817182422688942
+   ],
+   "category": "Metal",
+   "clearcoat": 1.0,
+   "clearcoatRoughness": 0.02,
+   "emission": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "emissionStrength": 0.0,
+   "flakeAmount": 0.0,
+   "flakeColor": [
+    0.8999999761581421,
+    0.8999999761581421,
+    0.8999999761581421
+   ],
+   "flakeRoughness": 0.25,
+   "flakeScale": 3000.0,
+   "flakeSpread": 0.3499999940395355,
+   "format": "3dcase-rendering-material/1",
+   "ior": 1.5,
+   "kind": 2,
+   "mapping": 1,
+   "metallic": 1.0,
+   "name": "Black Metal",
+   "normalStrength": 1.0,
+   "opacity": 1.0,
+   "pattern": 0.0,
+   "patternColor": [
+    0.019999999552965164,
+    0.019999999552965164,
+    0.019999999552965164
+   ],
+   "roughness": 0.18,
+   "specular": 1.0,
+   "texBase": "",
+   "texMetal": "",
+   "texNormal": "",
+   "texRough": "",
+   "texScale": 1.0,
+   "thinWalled": false,
+   "transColor": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "transmission": 0.0
+  },
+  {
+   "baseColor": [
+    0.0045597548596560955,
+    0.0045597548596560955,
+    0.0045597548596560955
+   ],
+   "category": "Rubber",
+   "clearcoat": 0.0,
+   "clearcoatRoughness": 0.029999999329447746,
+   "emission": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "emissionStrength": 0.0,
+   "flakeAmount": 0.0,
+   "flakeColor": [
+    0.8999999761581421,
+    0.8999999761581421,
+    0.8999999761581421
+   ],
+   "flakeRoughness": 0.25,
+   "flakeScale": 3000.0,
+   "flakeSpread": 0.3499999940395355,
+   "format": "3dcase-rendering-material/1",
+   "ior": 1.5,
+   "kind": 5,
+   "mapping": 1,
+   "metallic": 0.0,
+   "name": "Tyre Rubber",
+   "normalStrength": 1.0,
+   "opacity": 1.0,
+   "pattern": 0.0,
+   "patternColor": [
+    0.019999999552965164,
+    0.019999999552965164,
+    0.019999999552965164
+   ],
+   "roughness": 0.7799999713897705,
+   "specular": 0.6000000238418579,
+   "texBase": "",
+   "texMetal": "",
+   "texNormal": "",
+   "texRough": "",
+   "texScale": 1.0,
+   "thinWalled": false,
+   "transColor": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "transmission": 0.0
+  },
+  {
+   "baseColor": [
+    0.0001751239615259692,
+    0.0001751239615259692,
+    0.0001751239615259692
+   ],
+   "category": "Paint",
+   "clearcoat": 1.0,
+   "clearcoatRoughness": 0.014999999664723873,
+   "emission": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "emissionStrength": 0.0,
+   "flakeAmount": 0.0,
+   "flakeColor": [
+    0.8999999761581421,
+    0.8999999761581421,
+    0.8999999761581421
+   ],
+   "flakeRoughness": 0.25,
+   "flakeScale": 3000.0,
+   "flakeSpread": 0.3499999940395355,
+   "format": "3dcase-rendering-material/1",
+   "ior": 1.5,
+   "kind": 1,
+   "mapping": 1,
+   "metallic": 0.0,
+   "name": "Paint Gloss Black",
+   "normalStrength": 1.0,
+   "opacity": 1.0,
+   "pattern": 0.0,
+   "patternColor": [
+    0.019999999552965164,
+    0.019999999552965164,
+    0.019999999552965164
+   ],
+   "roughness": 0.25,
+   "specular": 1.0,
+   "texBase": "",
+   "texMetal": "",
+   "texNormal": "",
+   "texRough": "",
+   "texScale": 1.0,
+   "thinWalled": false,
+   "transColor": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "transmission": 0.0
+  },
+  {
+   "baseColor": [
+    0.9075471758842468,
+    0.9239933490753174,
+    0.9573695659637451
+   ],
+   "category": "Glass",
+   "clearcoat": 0.0,
+   "clearcoatRoughness": 0.029999999329447746,
+   "emission": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "emissionStrength": 0.0,
+   "flakeAmount": 0.0,
+   "flakeColor": [
+    0.8999999761581421,
+    0.8999999761581421,
+    0.8999999761581421
+   ],
+   "flakeRoughness": 0.25,
+   "flakeScale": 3000.0,
+   "flakeSpread": 0.3499999940395355,
+   "format": "3dcase-rendering-material/1",
+   "ior": 1.4500000476837158,
+   "kind": 4,
+   "mapping": 1,
+   "metallic": 0.0,
+   "name": "Frosted Ghost",
+   "normalStrength": 1.0,
+   "opacity": 1.0,
+   "pattern": 0.0,
+   "patternColor": [
+    0.019999999552965164,
+    0.019999999552965164,
+    0.019999999552965164
+   ],
+   "roughness": 0.11999999731779099,
+   "specular": 1.0,
+   "texBase": "",
+   "texMetal": "",
+   "texNormal": "",
+   "texRough": "",
+   "texScale": 1.0,
+   "thinWalled": true,
+   "transColor": [
+    0.8122414946556091,
+    0.843369722366333,
+    0.8912620544433594
+   ],
+   "transmission": 0.949999988079071
+  }
+ ],
+ "mesh": "le-diamant-noir.4dcrm",
+ "modelXform": [
+  1.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  1.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  1.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  1.0
+ ],
+ "name": "Le Diamant Noir",
+ "parts": [
+  {
+   "material": 0,
+   "name": "front_wheel / Rim",
+   "visible": true,
+   "xform": [
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "material": 1,
+   "name": "front_wheel / Tyre",
+   "visible": true,
+   "xform": [
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "material": 0,
+   "name": "rear_wheel / Rim",
+   "visible": true,
+   "xform": [
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "material": 1,
+   "name": "rear_wheel / Tyre",
+   "visible": true,
+   "xform": [
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "material": 0,
+   "name": "swingarm",
+   "visible": true,
+   "xform": [
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "material": 0,
+   "name": "fork",
+   "visible": true,
+   "xform": [
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "material": 0,
+   "name": "footpeg v1 / Body1",
+   "visible": true,
+   "xform": [
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "material": 0,
+   "name": "footpeg v1 / Body2",
+   "visible": true,
+   "xform": [
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "material": 2,
+   "name": "fairing / Body1",
+   "visible": true,
+   "xform": [
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "material": 2,
+   "name": "fairing / Body2",
+   "visible": true,
+   "xform": [
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "material": 3,
+   "name": "dummy",
+   "visible": true,
+   "xform": [
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  }
+ ],
+ "render": {
+  "bounces": 12,
+  "clamp": 20.0,
+  "contrast": 1.0,
+  "denoise": true,
+  "exposure": 0.30000001192092896,
+  "maxSamples": 1024,
+  "saturation": 1.0,
+  "tonemap": 1
+ },
+ "source": "le-diamant-noir.step",
+ "views": []
+}

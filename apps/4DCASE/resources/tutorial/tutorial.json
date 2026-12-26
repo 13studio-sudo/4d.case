@@ -1,0 +1,89 @@
+{
+  "version": "0.0.10",
+  "pages": [
+    {
+      "title": "Welcome to 4D CASE",
+      "image": "01_overview.png",
+      "text": "A parametric 3D modeler: sketch on any plane, turn profiles into solids, and change any step later in the history. Work by hand, with Claude or with an open source model: SETTINGS > Control. Next > shows a short tour.",
+      "tips": [
+        "1 Toolbar (SOLID / SURFACE / FORM)   2 Browser   3 Viewport + view cube   4 Navigation bar   5 History   6 Agent"
+      ]
+    },
+    {
+      "title": "Sketch on any plane",
+      "image": "02_sketch.png",
+      "text": "Sketches are the 2D base of every solid. Each sketch has a fixed origin point at 0,0,0.",
+      "tips": [
+        "Press L (line), R (rectangle) or C (circle). With no sketch open, click a plane or a flat face first.",
+        "Before the first click, type Y then X from the origin (Tab moves to the next field), then click.",
+        "After the first click, type the size: the field along the mouse direction comes first (width sideways, height up / down), Tab goes on to the other size and Y / X from the origin, Enter places the shape. Each value is drawn as an arrowed dimension (the one being typed in orange) and becomes a dimension.",
+        "Drag inside a closed shape to move it; drag a point or a curve to reshape it. Esc ends the tool, FINISH SKETCH leaves the sketch."
+      ]
+    },
+    {
+      "title": "Dimensions",
+      "image": "03_dims.png",
+      "text": "Dimensions drive the sketch: change a value and the geometry follows.",
+      "tips": [
+        "Double-click any line, circle or arc to type its size.",
+        "Distance to 0,0,0: select a point, circle or line and the X or Y axis (Shift / Ctrl add to the selection), press D. A point alone + D gives both distances.",
+        "D tool: pick a point and the origin or an axis. For two points, click above / below for horizontal, left / right for vertical, diagonal for straight.",
+        "Double-click a dimension label to change it, drag it to move it."
+      ]
+    },
+    {
+      "title": "From sketch to solid",
+      "image": "04_extrude.png",
+      "text": "Closed areas of a sketch are profiles. Solid tools turn them into bodies.",
+      "tips": [
+        "E Extrude: pick a profile, then just type the distance (no need to click the field) or drag the arrow; New Body, Join, Cut or Intersect.",
+        "Q Press Pull on a face, F Fillet on edges, M Move / Copy.",
+        "S opens toolbox search: type any command name.",
+        "Enter with no command active repeats the last one.",
+        "Settings > Keyboard: click any shortcut and press a new key to change it."
+      ]
+    },
+    {
+      "title": "History, branches and the browser",
+      "image": "05_history.png",
+      "text": "Every feature is a step in the history. Nothing is final.",
+      "tips": [
+        "Drag the marker in HISTORY back to see or change an earlier state.",
+        "Double-click a step or a browser item to edit it. Right-click a step > Branch From Here to try an alternative.",
+        "Browser: the eye shows / hides, right-click > Delete removes. Ctrl+Z / Ctrl+Y undo and redo."
+      ]
+    },
+    {
+      "title": "Look around",
+      "image": "06_view.png",
+      "text": "The view is orthographic by default; switch to perspective in the navigation bar.",
+      "tips": [
+        "Middle mouse drag pans, Shift + middle drag orbits, the wheel zooms at the cursor.",
+        "Navigation bar: home, fit (selection), perspective / orthographic, grid, origin, zoom window. Middle double-click fits.",
+        "View cube: click a face, edge or corner to turn to it; drag it to orbit.",
+        "Drag left to right: only what lies wholly inside. Drag right to left: everything the box touches. 1 / 2 = box / freeform selection (in FORM: smooth preview)."
+      ]
+    },
+    {
+      "title": "Reference images and files",
+      "image": "07_canvas.png",
+      "text": "Trace over photos and drawings, bring in other CAD files, and send your work out.",
+      "tips": [
+        "Right-click a plane in the browser > Insert canvas image... PNG transparency is kept.",
+        "Set opacity, scale %, width / height (lock aspect ratio), centre, rotation and flip; drag the image to move it.",
+        "File > Import (STEP, IGES, STL, OBJ, DXF) asks which axis is up. File > Export and 2D Technical Drawing (PDF / DXF)."
+      ]
+    },
+    {
+      "title": "Command line, MCP and add-ins",
+      "image": "08_status.png",
+      "text": "AGENT: Chat with the design agent (paste a picture with Ctrl+V, answer its questions, watch it build) and Log (every action + the command line).",
+      "tips": [
+        "Type commands such as sketch XY, rect 60 40, finish, extrude 20, fillet 3 (help lists them all).",
+        "MCP session: Claude + MCP opens Claude Code connected to 4D CASE, ?question asks Claude, Loop... runs improvement rounds.",
+        "Offline session: all modeling works; the API server, MCP, Claude and loop stay off. Enable MCP in AGENT turns them on any time.",
+        "File > Tutorial shows these pages again."
+      ]
+    }
+  ]
+}

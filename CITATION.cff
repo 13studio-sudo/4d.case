@@ -1,0 +1,9 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it."
+title: "4D CASE HYBRID X"
+version: 0.2.12
+date-released: 2026-12-26
+license: MIT
+authors:
+  - name: "13STUDIO"
+repository-code: "https://github.com/13studio-sudo/4d.case"

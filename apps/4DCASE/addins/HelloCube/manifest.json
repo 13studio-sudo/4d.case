@@ -1,0 +1,8 @@
+{
+  "name": "HelloCube",
+  "description": "Example add-in: adds a toolbar button that builds a filleted cube",
+  "entry": "main.py",
+  "autostart": false,
+  "version": "0.0.1",
+  "author": "13STUDIO"
+}

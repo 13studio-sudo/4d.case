@@ -1,0 +1,5 @@
+apps/*/build/
+apps/*/build_cmake.log
+4DCASE_HYBRID_X/
+__pycache__/
+*.pyc

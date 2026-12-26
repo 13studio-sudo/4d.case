@@ -1,0 +1,1535 @@
+#version 460
+// 4D CASE RENDERING - progressive GPU path tracer (megakernel).
+// BVH traversal after tinybvh's BVH_GPU (Aila & Laine layout), layered automotive BSDF
+// (clear coat + metallic flakes + GGX base + diffuse / thin or solid transmission), rect area lights
+// with next event estimation and MIS, analytic studio floor with an infinity fade.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(rgba32f, binding = 0) uniform image2D uAccum;
+layout(rgba32f, binding = 1) uniform image2D uAlbedo;
+layout(rgba32f, binding = 2) uniform image2D uNormal;
+layout(r32i,    binding = 3) uniform iimage2D uIds;
+
+struct BVHNode { vec4 lmin; vec4 lmax; vec4 rmin; vec4 rmax; };
+layout(std430, binding = 0) readonly buffer NodeBuf { BVHNode nodes[]; };
+layout(std430, binding = 1) readonly buffer VertBuf { vec4 verts[]; };
+// integer views of the same buffers: indices stored in .w are float bit patterns that are denormals,
+// which the GPU may flush to zero when they pass through float registers
+layout(std430, binding = 0) readonly buffer NodeBufU { uvec4 nodesU[]; };
+layout(std430, binding = 1) readonly buffer VertBufU { uvec4 vertsU[]; };
+layout(std430, binding = 2) readonly buffer TriBuf  { uvec4 tris[]; };   // two per primitive
+
+struct GMat {
+    vec4 base;    // rgb, opacity
+    vec4 p0;      // metallic, roughness, ior, transmission
+    vec4 p1;      // clearcoat, clearcoat roughness, flake amount, flake scale
+    vec4 flake;   // rgb, flake roughness
+    vec4 emis;    // rgb (premultiplied), flake spread
+    vec4 trans;   // rgb, thin walled
+    vec4 p2;      // specular, tex scale, mapping, normal strength
+    vec4 pat;     // pattern colour rgb, pattern strength
+    ivec4 tex;    // base, rough, normal, metal layer (-1 none)
+    ivec4 kind;   // kind, studio floor (0, or 1 + rotation in 1/100 deg), platform half size x / z in mm
+    ivec4 lay;    // material layers: first, count
+};
+layout(std430, binding = 3) readonly buffer MatBuf { GMat mats[]; };
+
+struct GLight {
+    vec4 c;       // centre, type (0 emitter, 1 board)
+    vec4 u;       // half extent along width, area
+    vec4 v;       // half extent along height, edge softness
+    vec4 L;       // radiance rgb, select cdf (emitters)
+    vec4 n;       // emission normal, flags (1 visible to camera, 2 two sided, 4 wall, 8 no back) + material index << 4
+    vec4 x;       // beam: cos outer, cos inner (x < -0.5: open, no beam limit), brightness at soft edges
+};
+layout(std430, binding = 4) readonly buffer LightBuf { GLight lights[]; };
+
+layout(std140, binding = 0) uniform Frame {
+    mat4 modelToWorld;
+    mat4 worldToModel;
+    vec4 camPos;      // w: lens radius
+    vec4 camRight;    // w: tan half width
+    vec4 camUp;       // w: tan half height
+    vec4 camFwd;      // w: focus distance
+    vec4 envTop;      // w: intensity
+    vec4 envHorizon;
+    vec4 envBottom;
+    vec4 envHdr;      // has hdri, rotation, intensity, visible
+    vec4 floorP;      // centre x, centre z, y, fade radius
+    ivec4 counts;     // lights, emitters, has bvh, max bounces
+    ivec4 frame;      // seed, sample index, image w, image h
+    ivec4 tile;       // offset x, offset y, -, -
+    vec4 misc;        // clamp, preview mode, floor enabled, floor material
+    vec4 bgCol;       // camera background colour, mode (0 gradient, 1 colour, 2 HDRI)
+    ivec4 decalInfo;  // decal count, studio scenery: BVH root + 1 (0 none), first primitive, first material
+    vec4 air;         // haze (1/m), unevenness, floating dust, grain size (m)
+};
+
+layout(binding = 0) uniform sampler2DArray uTex;
+layout(binding = 1) uniform sampler2D uEnv;
+layout(binding = 2) uniform sampler2DArray uDecalTex;
+
+// stickers: axes are pre-divided by the half sizes so the box is [-1, 1]^3
+struct GDecal { vec4 c; vec4 u; vec4 v; vec4 n; vec4 p; vec4 tint; };   // c.w part (-1 any); p: opacity, roughness, metallic, layer
+layout(std430, binding = 6) readonly buffer DecalBuf { GDecal decals[]; };
+// one-ray pick result (viewport clicks): model-space point, model-space normal, kind / part
+layout(std430, binding = 5) buffer PickBuf { vec4 pickOut[4]; };
+
+const float PI = 3.14159265358979;
+const float INF = 1e30;
+// secondary rays ignore surfaces closer than this (m): CAD data often carries coincident or
+// slightly offset duplicate faces that would otherwise trap reflected rays
+const float kSkin = 2.5e-4;
+
+// ------------------------------------------------------------------ random numbers
+uint gSeed;
+uint pcg(inout uint s) { s = s * 747796405u + 2891336453u; uint w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u; return (w >> 22u) ^ w; }
+float rnd() { return float(pcg(gSeed) >> 8) * (1.0 / 16777216.0); }
+vec2 rnd2() { return vec2(rnd(), rnd()); }
+uint hash3u(ivec3 p) { uint h = uint(p.x) * 73856093u ^ uint(p.y) * 19349663u ^ uint(p.z) * 83492791u; return pcg(h); }
+vec3 hash33(ivec3 p) { uint s = hash3u(p); return vec3(float(pcg(s) >> 8), float(pcg(s) >> 8), float(pcg(s) >> 8)) * (1.0 / 16777216.0); }
+
+float lum(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+float maxc(vec3 c) { return max(c.x, max(c.y, c.z)); }
+
+// ------------------------------------------------------------------ geometry
+vec3 unpackOct(uint p) {
+    vec2 e = vec2(float(p & 0xffffu), float(p >> 16)) / 65535.0 * 2.0 - 1.0;
+    vec3 n = vec3(e, 1.0 - abs(e.x) - abs(e.y));
+    if (n.z < 0.0) n.xy = (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
+    return normalize(n);
+}
+
+// Wächter & Binder, "A Fast and Robust Method for Avoiding Self-Intersection" (Ray Tracing Gems)
+vec3 offsetRay(vec3 p, vec3 n) {
+    const float origin = 1.0 / 32.0, fscale = 1.0 / 65536.0, iscale = 256.0;
+    ivec3 of = ivec3(iscale * n);
+    vec3 pi = vec3(intBitsToFloat(floatBitsToInt(p.x) + ((p.x < 0.0) ? -of.x : of.x)),
+                   intBitsToFloat(floatBitsToInt(p.y) + ((p.y < 0.0) ? -of.y : of.y)),
+                   intBitsToFloat(floatBitsToInt(p.z) + ((p.z < 0.0) ? -of.z : of.z)));
+    return vec3(abs(p.x) < origin ? p.x + fscale * n.x : pi.x,
+                abs(p.y) < origin ? p.y + fscale * n.y : pi.y,
+                abs(p.z) < origin ? p.z + fscale * n.z : pi.z);
+}
+
+struct Hit { float t; int kind; int id; vec2 bc; int ord; };
+const int K_NONE = 0, K_MESH = 1, K_FLOOR = 2, K_LIGHT = 3, K_SPHERE = 4;
+
+// nearest hit through the BVH (model space ray)
+void traverseBVH(uint root, vec3 O, vec3 D, float tmin, inout Hit hit) {
+    // axis-aligned rays (top / side views, sticker placement): keep 1/D finite so the slab test never makes NaNs
+    vec3 Ds = vec3(abs(D.x) < 1e-9 ? (D.x < 0.0 ? -1e-9 : 1e-9) : D.x,
+                   abs(D.y) < 1e-9 ? (D.y < 0.0 ? -1e-9 : 1e-9) : D.y,
+                   abs(D.z) < 1e-9 ? (D.z < 0.0 ? -1e-9 : 1e-9) : D.z);
+    vec3 rD = 1.0 / Ds;
+    vec3 rO = O * -rD;
+    uint stack[64];
+    uint nodeIdx = root, sp = 0u;
+    while (true) {
+        if ((nodeIdx & 0x80000000u) != 0u) {
+            uint fv = (nodeIdx & 0x7fffffffu) * 3u;
+            bool last = false;
+            for (; !last; fv += 3u) {
+                vec4 v0 = verts[fv], e1 = verts[fv + 1u], e2 = verts[fv + 2u];
+                last = e1.w > 0.5;                    // the last triangle of the leaf
+                vec3 h = cross(D, e2.xyz);
+                float a = dot(e1.xyz, h);
+                float f = 1.0 / a;
+                vec3 s = O - v0.xyz;
+                float u = f * dot(s, h);
+                vec3 q = cross(s, e1.xyz);
+                float v = f * dot(D, q);
+                if (u < 0.0 || v < 0.0 || u + v > 1.0) continue;
+                float d = f * dot(e2.xyz, q);
+                if (d <= tmin || d >= hit.t) continue;
+                hit.t = d; hit.kind = K_MESH; hit.id = int(vertsU[fv].w); hit.bc = vec2(u, v); hit.ord = int(fv / 3u);
+            }
+            if (sp == 0u) break;
+            nodeIdx = stack[--sp];
+            continue;
+        }
+        uvec4 na = nodesU[nodeIdx * 4u], nb = nodesU[nodeIdx * 4u + 1u], nc = nodesU[nodeIdx * 4u + 2u], ne = nodesU[nodeIdx * 4u + 3u];
+        BVHNode nd;
+        nd.lmin = vec4(uintBitsToFloat(na.xyz), 0.0); nd.lmax = vec4(uintBitsToFloat(nb.xyz), 0.0);
+        nd.rmin = vec4(uintBitsToFloat(nc.xyz), 0.0); nd.rmax = vec4(uintBitsToFloat(ne.xyz), 0.0);
+        uint left = na.w, right = nb.w;
+        vec3 t1a = fma(nd.lmin.xyz, rD, rO), t2a = fma(nd.lmax.xyz, rD, rO);
+        vec3 t1b = fma(nd.rmin.xyz, rD, rO), t2b = fma(nd.rmax.xyz, rD, rO);
+        vec3 mina = min(t1a, t2a), maxa = max(t1a, t2a), minb = min(t1b, t2b), maxb = max(t1b, t2b);
+        float tmina = max(max(max(mina.x, mina.y), mina.z), 0.0);
+        float tminb = max(max(max(minb.x, minb.y), minb.z), 0.0);
+        float tmaxa = min(min(min(maxa.x, maxa.y), maxa.z), hit.t);
+        float tmaxb = min(min(min(maxb.x, maxb.y), maxb.z), hit.t);
+        bool hitA = tmina <= tmaxa, hitB = tminb <= tmaxb;
+        if (hitA && hitB) {
+            uint nearN = left, farN = right;
+            if (tminb < tmina) { nearN = right; farN = left; }
+            if (sp < 64u) stack[sp++] = farN;
+            nodeIdx = nearN;
+        } else if (hitA) nodeIdx = left;
+        else if (hitB) nodeIdx = right;
+        else { if (sp == 0u) break; nodeIdx = stack[--sp]; }
+    }
+}
+
+// the vehicle (model space), then the studio scenery (world space)
+void traverseAll(vec3 O, vec3 D, float tmin, inout Hit hit) {
+    for (int k = 0; k < 2; ++k) {
+        bool set = k == 1;
+        if (set ? decalInfo.y <= 0 : counts.z == 0) continue;
+        traverseBVH(set ? uint(decalInfo.y - 1) : 0u, set ? O : (worldToModel * vec4(O, 1)).xyz, set ? D : (worldToModel * vec4(D, 0)).xyz, tmin, hit);
+    }
+}
+
+bool isSet(int prim) { return decalInfo.y > 0 && prim >= decalInfo.z; }   // studio scenery (world space), not the vehicle
+
+bool rectHit(GLight l, vec3 O, vec3 D, float tmax, out float t, out vec2 uv) {
+    vec3 n = l.n.xyz;
+    float dn = dot(D, n);
+    if (abs(dn) < 1e-8) return false;
+    t = dot(l.c.xyz - O, n) / dn;
+    if (t <= 1e-5 || t >= tmax) return false;
+    vec3 p = O + D * t - l.c.xyz;
+    float uu = dot(p, l.u.xyz) / dot(l.u.xyz, l.u.xyz);
+    float vv = dot(p, l.v.xyz) / dot(l.v.xyz, l.v.xyz);
+    if (abs(uu) > 1.0 || abs(vv) > 1.0) return false;
+    uv = vec2(uu, vv);
+    return true;
+}
+
+bool previewMode() { return misc.y > 0.5 && misc.y < 1.5; }
+
+Hit traceScene(vec3 O, vec3 D, bool cameraRay) {
+    Hit hit; hit.t = INF; hit.kind = K_NONE; hit.id = -1; hit.bc = vec2(0); hit.ord = 0;
+    if (previewMode()) {
+        // material ball: unit sphere at (0, 1, 0)
+        vec3 oc = O - vec3(0, 1, 0);
+        float b = dot(oc, D), c = dot(oc, oc) - 1.0, disc = b * b - c;
+        if (disc > 0.0) {
+            float s = sqrt(disc), t = -b - s;
+            if (t <= 1e-4) t = -b + s;
+            if (t > 1e-4) { hit.t = t; hit.kind = K_SPHERE; hit.id = 0; }
+        }
+    } else {
+        traverseAll(O, D, cameraRay ? 0.0 : kSkin, hit);
+    }
+    // floor
+    if (misc.z > 0.5 && D.y < 0.0 && O.y > floorP.z) {
+        float t = (floorP.z - O.y) / D.y;
+        if (t > 0.0 && t < hit.t) {
+            vec3 p = O + D * t;
+            float r = length(p.xz - floorP.xy);
+            float fade = smoothstep(floorP.w, floorP.w * 1.9, r);
+            float pick = rnd();
+            if (cameraRay) {   // evenly spread over the samples of a pixel: a clean blend instead of grain
+                vec2 px = vec2(gl_GlobalInvocationID.xy + uvec2(tile.xy));
+                pick = fract(52.9829189 * fract(dot(px, vec2(0.06711056, 0.00583715))) + float(frame.y) * 0.61803399);
+            }
+            if (fade < 1.0 && pick >= fade) { hit.t = t; hit.kind = K_FLOOR; hit.id = -2; }
+        }
+    }
+    // lights and boards
+    for (int i = 0; i < counts.x; ++i) {
+        GLight l = lights[i];
+        int flags = int(l.n.w) & 15;
+        if (cameraRay && l.c.w < 0.5 && (flags & 1) == 0) continue;
+        float t; vec2 uv;
+        if ((flags & 4) != 0 && dot(D, l.n.xyz) > 0.0) continue;
+        if ((flags & 8) != 0 && dot(D, l.n.xyz) > 0.0) continue;
+        if (rectHit(l, O, D, hit.t, t, uv)) {
+            bool front = dot(D, l.n.xyz) < 0.0;
+            if (l.c.w < 0.5 && !front && (flags & 2) == 0) {
+                // back of a softbox: a black housing
+                hit.t = t; hit.kind = K_LIGHT; hit.id = i; hit.bc = vec2(9.0);
+            } else { hit.t = t; hit.kind = K_LIGHT; hit.id = i; hit.bc = uv; }
+        }
+    }
+    return hit;
+}
+
+// the studio sweep seen from behind: like the other studio walls it is only there from its front
+bool sweepBack(Hit h, vec3 D) {
+    if (previewMode() || h.kind != K_MESH || !isSet(h.id)) return false;
+    return mats[int(tris[h.id * 2].w & 0xffffu) + decalInfo.w].kind.x == 26 && dot(unpackOct(tris[h.id * 2].x), D) > 0.0;
+}
+
+// transmissive-aware shadow test, returns transmittance
+vec3 shadowTrans(vec3 O, vec3 D, float dist) {
+    vec3 T = vec3(1);
+    for (int k = 0; k < 8; ++k) {
+        Hit h; h.t = dist; h.kind = K_NONE; h.id = -1; h.bc = vec2(0); h.ord = 0;
+        if (previewMode()) {
+            vec3 oc = O - vec3(0, 1, 0);
+            float b = dot(oc, D), c = dot(oc, oc) - 1.0, disc = b * b - c;
+            if (disc > 0.0) {
+                float s = sqrt(disc), t = -b - s;
+                if (t <= 1e-4) t = -b + s;
+                if (t > 1e-4 && t < h.t) { h.t = t; h.kind = K_SPHERE; h.id = 0; }
+            }
+        } else {
+            traverseAll(O, D, kSkin, h);
+        }
+        if (misc.z > 0.5 && D.y < 0.0 && O.y > floorP.z) {
+            float t = (floorP.z - O.y) / D.y;
+            if (t > 0.0 && t < h.t) {
+                vec3 p = O + D * t;
+                float r = length(p.xz - floorP.xy);
+                if (r < floorP.w * 1.9) return vec3(0);
+            }
+        }
+        for (int i = 0; i < counts.x; ++i) {
+            GLight l = lights[i];
+            if (l.c.w < 0.5) continue;    // emitters do not cast shadows on each other's paths here
+            float t; vec2 uv;
+            if ((int(l.n.w) & 4) != 0 && dot(D, l.n.xyz) > 0.0) continue;
+            if (rectHit(l, O, D, h.t, t, uv)) return vec3(0);
+        }
+        if (h.kind == K_NONE) return T;
+        int mi = previewMode() ? 0 : int(tris[h.id * 2].w & 0xffffu) + (isSet(h.id) ? decalInfo.w : 0);
+        GMat m = mats[mi];
+        float tr = m.p0.w * (1.0 - m.p0.x);
+        float op = m.base.w;
+        if (sweepBack(h, D)) op = 0.0;
+        if (tr <= 0.0 && op >= 1.0) return vec3(0);
+        vec3 pass = vec3(1.0 - op) + op * tr * m.trans.rgb * 0.92;
+        T *= pass;
+        if (maxc(T) < 0.01) return vec3(0);
+        O = O + D * (h.t + 1e-4);
+        dist -= h.t + 1e-4;
+        if (dist <= 0.0) return T;
+    }
+    return T;
+}
+
+// ------------------------------------------------------------------ environment
+vec3 envGradient(vec3 d) {
+    float y = d.y;
+    vec3 c = y > 0.0 ? mix(envHorizon.rgb, envTop.rgb, pow(clamp(y, 0.0, 1.0), 0.6))
+                     : mix(envHorizon.rgb, envBottom.rgb, pow(clamp(-y, 0.0, 1.0), 0.6));
+    return c * envTop.w;
+}
+vec3 envHdri(vec3 d) {
+    float rot = envHdr.y;
+    float phi = atan(d.z, d.x) + rot;
+    float u = phi / (2.0 * PI) + 0.5;
+    float v = acos(clamp(d.y, -1.0, 1.0)) / PI;
+    return textureLod(uEnv, vec2(u, v), 0.0).rgb * envHdr.z;
+}
+vec3 envLight(vec3 d) { return envHdr.x > 0.5 ? envHdri(d) : envGradient(d); }
+vec3 envCamera(vec3 d) {
+    int mode = int(bgCol.w + 0.5);
+    if (mode == 1) return bgCol.rgb;
+    if (mode == 2 && envHdr.x > 0.5) return envHdri(d);
+    return envGradient(d);
+}
+
+// ------------------------------------------------------------------ microfacet helpers
+float Fschlick1(float f0, float c) { float m = 1.0 - c; float m2 = m * m; return f0 + (1.0 - f0) * m2 * m2 * m; }
+vec3 FschlickV(vec3 f0, float c) { float m = 1.0 - c; float m2 = m * m; return f0 + (1.0 - f0) * m2 * m2 * m; }
+float Fdielectric(float cosi, float eta) { // eta = n_t / n_i
+    float s2 = (1.0 - cosi * cosi) / (eta * eta);
+    if (s2 >= 1.0) return 1.0;
+    float cost = sqrt(1.0 - s2);
+    float rs = (cosi - eta * cost) / (cosi + eta * cost);
+    float rp = (eta * cosi - cost) / (eta * cosi + cost);
+    return 0.5 * (rs * rs + rp * rp);
+}
+float D_GGX(float NoH, float a2) { float d = NoH * NoH * (a2 - 1.0) + 1.0; return a2 / (PI * d * d + 1e-20); }
+float Lambda(float c, float a2) { float c2 = max(c * c, 1e-8); return 0.5 * (-1.0 + sqrt(1.0 + a2 * (1.0 - c2) / c2)); }
+float G1(float c, float a2) { return 1.0 / (1.0 + Lambda(c, a2)); }
+float G2(float cv, float cl, float a2) { return 1.0 / (1.0 + Lambda(cv, a2) + Lambda(cl, a2)); }
+
+void onb(vec3 n, out vec3 t, out vec3 b) {
+    float s = n.z >= 0.0 ? 1.0 : -1.0;
+    float a = -1.0 / (s + n.z), bb = n.x * n.y * a;
+    t = vec3(1.0 + s * n.x * n.x * a, s * bb, -s * n.x);
+    b = vec3(bb, s + n.y * n.y * a, -n.y);
+}
+vec3 toLocal(vec3 v, vec3 t, vec3 b, vec3 n) { return vec3(dot(v, t), dot(v, b), dot(v, n)); }
+
+// Dupuy & Benyoub 2023: sampling visible GGX normals with spherical caps
+vec3 sampleVNDF(vec3 wi, float a, vec2 u) {
+    vec3 wiStd = normalize(vec3(wi.xy * a, wi.z));
+    float phi = 2.0 * PI * u.x;
+    float z = (1.0 - u.y) * (1.0 + wiStd.z) - wiStd.z;
+    float st = sqrt(clamp(1.0 - z * z, 0.0, 1.0));
+    vec3 h = vec3(st * cos(phi), st * sin(phi), z) + wiStd;
+    return normalize(vec3(h.xy * a, max(h.z, 1e-6)));
+}
+
+// GGX reflection lobe around normal N with colour-less Fresnel term handled by the caller.
+// returns D*G/(4 NoV) (to be multiplied by F; already includes NoL cosine)
+float ggxEvalCos(vec3 N, vec3 wo, vec3 wi, float a) {
+    float NoV = dot(N, wo), NoL = dot(N, wi);
+    if (NoV <= 0.0 || NoL <= 0.0) return 0.0;
+    vec3 H = normalize(wo + wi);
+    float a2 = a * a;
+    return D_GGX(max(dot(N, H), 0.0), a2) * G2(NoV, NoL, a2) / (4.0 * NoV);
+}
+float ggxPdf(vec3 N, vec3 wo, vec3 wi, float a) {
+    float NoV = dot(N, wo), NoL = dot(N, wi);
+    if (NoV <= 0.0 || NoL <= 0.0) return 0.0;
+    vec3 H = normalize(wo + wi);
+    float a2 = a * a;
+    return G1(NoV, a2) * D_GGX(max(dot(N, H), 0.0), a2) / (4.0 * NoV);
+}
+vec3 ggxSample(vec3 N, vec3 wo, float a, vec2 u) {
+    vec3 t, b; onb(N, t, b);
+    vec3 wl = toLocal(wo, t, b, N);
+    vec3 h = sampleVNDF(wl, a, u);
+    vec3 H = h.x * t + h.y * b + h.z * N;
+    return reflect(-wo, H);
+}
+
+// ------------------------------------------------------------------ surfaces
+struct Surf {
+    vec3 P; vec3 Ng; vec3 N; vec3 Pm; vec3 Nm; vec2 uv; bool hasUV; bool front;
+    vec3 base; float metallic; float rough; float ior; float trans; vec3 transCol; bool thin;
+    float cc; float ccRough; float flake; vec3 flakeCol; float flakeRough; vec3 Nf;
+    vec3 emis; float specular; float opacity; int kind; int matId; int objId;
+};
+
+vec4 sampleTex(int layer, Surf s, float scale) {
+    if (layer < 0) return vec4(1);
+    vec3 w = pow(abs(s.Nm), vec3(4.0)); w /= (w.x + w.y + w.z + 1e-6);
+    vec3 p = s.Pm * scale;
+    vec4 x = textureLod(uTex, vec3(p.zy, float(layer)), 0.0);
+    vec4 y = textureLod(uTex, vec3(p.xz, float(layer)), 0.0);
+    vec4 z = textureLod(uTex, vec3(p.xy, float(layer)), 0.0);
+    return x * w.x + y * w.y + z * w.z;
+}
+vec4 sampleTexUV(int layer, Surf s, float scale, bool tri) {
+    if (layer < 0) return vec4(1);
+    if (!tri && s.hasUV) return textureLod(uTex, vec3(s.uv * scale, float(layer)), 0.0);
+    return sampleTex(layer, s, scale);
+}
+
+float valueNoise(vec3 p) {
+    ivec3 i = ivec3(floor(p)); vec3 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    float n000 = hash33(i).x, n100 = hash33(i + ivec3(1, 0, 0)).x, n010 = hash33(i + ivec3(0, 1, 0)).x, n110 = hash33(i + ivec3(1, 1, 0)).x;
+    float n001 = hash33(i + ivec3(0, 0, 1)).x, n101 = hash33(i + ivec3(1, 0, 1)).x, n011 = hash33(i + ivec3(0, 1, 1)).x, n111 = hash33(i + ivec3(1, 1, 1)).x;
+    return mix(mix(mix(n000, n100, f.x), mix(n010, n110, f.x), f.y), mix(mix(n001, n101, f.x), mix(n011, n111, f.x), f.y), f.z);
+}
+
+float fbm(vec3 p) { float a = 0.5, r = 0.0; for (int i = 0; i < 4; ++i) { r += a * valueNoise(p); p = p * 2.03 + 17.1; a *= 0.5; } return r; }
+vec2 planeUV(vec3 P, vec3 N) { vec3 an = abs(N); return (an.y > an.x && an.y > an.z) ? P.xz : (an.x > an.z ? P.zy : P.xy); }
+float h1(ivec2 c) { return hash33(ivec3(c, 911)).x; }
+
+// planks (seams) or a single board of wood; rings / grain from stretched noise
+void woodPattern(inout Surf s, GMat m, float scale) {
+    vec2 uv = planeUV(s.Pm, s.Nm) * scale;
+    bool planks = m.pat.w >= 0.99;
+    float row = planks ? floor(uv.y) : 0.0;
+    float along = uv.x / 7.0 + (planks ? h1(ivec2(int(row), 3)) * 7.0 : 0.0);
+    float plank = planks ? floor(along) : 0.0;
+    vec3 h = hash33(ivec3(int(row), int(plank), 7));
+    float across = planks ? fract(uv.y) : uv.y;
+    float g = fbm(vec3(uv.x * 0.12 + h.x * 31.0, across * 2.5 + h.y * 13.0, h.z * 5.0));
+    float rings = 0.5 + 0.5 * sin((across * 0.9 + g * 3.0 + h.x * 4.0) * 16.0);
+    float grain = smoothstep(0.15, 0.95, rings) * 0.65 + g * 0.35;
+    float fine = valueNoise(vec3(uv.x * 4.0, across * 90.0, h.z * 9.0));
+    vec3 col = mix(s.base, m.pat.rgb, clamp(grain + (fine - 0.5) * 0.25, 0.0, 1.0));
+    if (planks) {
+        col *= 0.82 + 0.36 * h.z;
+        float e = min(across, 1.0 - across) / max(scale, 1e-3);
+        float ea = min(fract(along), 1.0 - fract(along)) * 7.0 / max(scale, 1e-3);
+        float seam = smoothstep(0.0008, 0.003, e) * smoothstep(0.0008, 0.003, ea);
+        col *= mix(0.25, 1.0, seam);
+        s.rough = mix(0.9, s.rough, seam);
+    }
+    s.base = col;
+    s.rough = clamp(s.rough * (0.8 + 0.5 * grain), 0.02, 1.0);
+}
+
+// position on a tiled / concrete surface; the studio floor is centred on the vehicle and turns with the studio
+float floorAngle(GMat m) { return radians(float(m.kind.y - 1) * 0.01); }
+vec2 floorPos(Surf s, GMat m) {
+    if (m.kind.y == 0) return planeUV(s.Pm, s.Nm);
+    vec2 d = s.Pm.xz - floorP.xy;
+    float a = floorAngle(m), c = cos(a), sn = sin(a);
+    return vec2(c * d.x - sn * d.y, sn * d.x + c * d.y);
+}
+vec3 floorNormal(vec2 slope, GMat m) {
+    float a = floorAngle(m), c = cos(a), sn = sin(a);
+    return normalize(vec3(c * slope.x + sn * slope.y, 1.0, -sn * slope.x + c * slope.y));
+}
+
+// polished screed: cloudy tone, faint trowel marks in the gloss, expansion joints every 3 m
+void polishedScreed(inout Surf s, GMat m, vec2 p) {
+    float n = fbm(vec3(p * 1.3, 4.0));
+    float fine = fbm(vec3(p * vec2(9.0, 5.0), 8.0));
+    s.base = mix(m.base.rgb, m.pat.rgb, 0.25 + 0.5 * n) * 0.55;
+    s.ccRough = clamp(0.05 + 0.16 * fine * n, 0.02, 1.0);
+    s.cc = 1.0;
+    s.rough = 0.45;
+    vec2 j = abs(fract(p / 3.0) - 0.5) * 3.0;
+    if (min(j.x, j.y) < 0.004) { s.base *= 0.1; s.cc = 0.0; }
+}
+
+// interlocking garage tiles: ribbed checks whose rib direction alternates, a tile joint every 4 checks
+void tilePattern(inout Surf s, GMat m, float scale) {
+    vec2 p = floorPos(s, m);
+    vec2 half_ = vec2(m.kind.zw) * 0.001;
+    if (m.kind.y > 0 && half_.x > 0.0 && half_.y > 0.0) {
+        vec2 e = half_ - abs(p);
+        float edge = min(e.x, e.y);
+        if (edge < 0.0) {
+            polishedScreed(s, m, p);
+            if (edge > -0.015) { s.base *= 0.05; s.cc = 0.0; }    // shadow gap along the platform
+            return;
+        }
+        if (edge < 0.05) { s.base = m.base.rgb * 0.5; s.rough = 0.5; return; }   // ramp edge
+    }
+    vec2 q = p * scale;
+    ivec2 c = ivec2(floor(q));
+    vec2 f = fract(q);
+    bool odd = ((c.x + c.y) & 1) != 0;
+    float tone = h1(c);
+    s.base = mix(s.base, m.pat.rgb, odd ? 0.75 : 0.1) * (0.85 + 0.3 * tone);
+    s.rough = clamp(s.rough * (odd ? 0.8 : 1.15), 0.02, 1.0);
+    // ribs: 8 per check, tilted flanks give each check its own sheen
+    float ph = (odd ? f.x : f.y) * 8.0;
+    float slope = cos(ph * 2.0 * PI) * 0.30;
+    float groove = smoothstep(0.0, 0.25, 0.5 + 0.5 * sin(ph * 2.0 * PI));
+    s.base *= 0.45 + 0.55 * groove;
+    if (m.kind.y > 0) s.N = floorNormal((odd ? vec2(1, 0) : vec2(0, 1)) * slope, m);
+    vec2 t = min(fract(q * 0.25), 1.0 - fract(q * 0.25)) * 4.0 / scale;
+    if (min(t.x, t.y) < 0.0015) { s.base *= 0.15; s.cc = 0.0; }
+}
+
+// worn cast concrete: patches, grain, scuffs and sweeping tyre marks, with a real bump for raking light
+float concreteHeight(vec2 p) {
+    return valueNoise(vec3(p * 7.0, 1.0)) * 0.0030 + valueNoise(vec3(p * 45.0, 2.0)) * 0.0016 + valueNoise(vec3(p * 150.0, 3.0)) * 0.0009;
+}
+void roughConcrete(inout Surf s, GMat m, float scale) {
+    vec2 p = floorPos(s, m) * scale;
+    float big = fbm(vec3(p * 0.7, 5.0)), mid = fbm(vec3(p * 4.0, 6.0)), grain = valueNoise(vec3(p * 210.0, 7.0));
+    vec3 col = mix(s.base, m.pat.rgb, smoothstep(0.3, 0.7, big * 0.6 + mid * 0.4));
+    col *= 0.80 + 0.35 * grain;
+    float scr = abs(valueNoise(vec3(p * vec2(1.4, 5.5), 9.0)) - 0.5);          // drag marks
+    col *= 1.0 + 0.30 * (1.0 - smoothstep(0.0, 0.02, scr)) * step(0.5, mid);
+    ivec2 cell = ivec2(floor(p / 3.2));
+    vec3 h = hash33(ivec3(cell, 77));
+    vec2 d = (fract(p / 3.2) - 0.5) * 3.2;
+    float r = length(d), R = 0.7 + 0.8 * h.x, a = atan(d.y, d.x);
+    float arc = 1.0 - smoothstep(0.05, 0.09, abs(r - R));
+    arc *= smoothstep(0.1, 0.8, sin(a + h.y * 6.28)) * smoothstep(0.25, 0.75, valueNoise(vec3(p * 3.0, 12.0))) * (0.4 + 0.6 * valueNoise(vec3(p * 40.0, 13.0)));
+    col *= 1.0 - 0.30 * arc * step(0.35, h.z);
+    s.base = col;
+    s.rough = clamp(s.rough * (0.8 + 0.5 * mid) + 0.1 * arc, 0.02, 1.0);
+    if (m.kind.y > 0) {
+        const float e = 0.003;
+        float h0 = concreteHeight(p);
+        vec2 g = vec2(concreteHeight(p + vec2(e, 0)) - h0, concreteHeight(p + vec2(0, e)) - h0) / e;
+        s.N = floorNormal(-g, m);
+    }
+}
+
+void applyPattern(inout Surf s, GMat m, int kind, float scale) {
+    if (kind == 15) { tilePattern(s, m, scale); return; }
+    if (kind == 16) { roughConcrete(s, m, scale); return; }
+    if (kind == 11) { woodPattern(s, m, scale); return; }
+    if (kind == 12) {   // concrete / screed: mottled tone and roughness, fine pores
+        float n = fbm(s.Pm * scale * 1.7);
+        float pores = step(0.82, valueNoise(s.Pm * (scale < 0.7 ? 300.0 : scale * 60.0)));   // wide clouds keep fine pores
+        s.base = mix(s.base, m.pat.rgb, smoothstep(0.25, 0.75, n)) * (1.0 - 0.35 * pores);
+        s.rough = clamp(s.rough * (0.75 + 0.6 * fbm(s.Pm * scale * 5.0 + 3.0)), 0.02, 1.0);
+        return;
+    }
+    if (kind == 13 || kind == 14) {   // measuring grid (and turntable rings / spokes)
+        vec2 uv = planeUV(s.Pm, s.Nm) * scale;
+        vec2 f = min(fract(uv), 1.0 - fract(uv)) / scale;
+        float line = 1.0 - smoothstep(0.004, 0.008, min(f.x, f.y));
+        if (kind == 14) {
+            vec2 d = s.Pm.xz - floorP.xy;
+            float r = length(d);
+            float ringPitch = 2.0 / scale;
+            float rr = abs(fract(r / ringPitch + 0.5) - 0.5) * ringPitch;
+            line = max(line * 0.5, 1.0 - smoothstep(0.006, 0.012, rr));
+            float a = atan(d.y, d.x) * 12.0 / 3.14159265;
+            float sp = abs(fract(a + 0.5) - 0.5) * 3.14159265 / 12.0 * r;
+            if (r < floorP.w * 0.6) line = max(line, (1.0 - smoothstep(0.004, 0.009, sp)) * 0.6);
+            float plate = 1.0 - smoothstep(-0.01, 0.01, r - floorP.w * 0.6);   // the turntable disc
+            s.base = mix(s.base * 0.7, s.base, plate);
+        }
+        s.base = mix(s.base, m.pat.rgb, line);
+        return;
+    }
+}
+
+// 2x2 twill carbon weave on the dominant projection plane
+float carbonWeave(Surf s, float scale, out float dirMask) {
+    vec3 an = abs(s.Nm);
+    vec2 p = an.x > an.y && an.x > an.z ? s.Pm.zy : (an.y > an.z ? s.Pm.xz : s.Pm.xy);
+    p *= scale;
+    ivec2 c = ivec2(floor(p));
+    vec2 f = fract(p);
+    bool horiz = ((c.x + c.y) & 3) < 2;
+    dirMask = horiz ? 1.0 : 0.0;
+    float across = horiz ? f.y : f.x;
+    float along = horiz ? f.x : f.y;
+    float tow = pow(sin(PI * across), 0.35);
+    float ripple = 0.85 + 0.15 * sin(PI * 2.0 * along);
+    return tow * ripple;
+}
+
+// ---- textures studied from photographs: cast metal, worn tyre rubber, hot exhaust metal, moulded nylon (life size, metres)
+vec3 vnoise3(vec3 p);
+float nz(vec3 p);
+struct GPart { vec4 c; vec4 a; vec4 b0; vec4 b1; vec4 b2; };       // centre + radius (0 = not a round part), axis, way back from the pose to the rest place
+layout(std430, binding = 8) readonly buffer PartBuf { GPart parts[]; };
+bool onPart(int id) { return !previewMode() && id >= 0 && id < parts.length(); }
+mat3 intoPose(int id) { GPart g = parts[id]; return mat3(normalize(g.b0.xyz), normalize(g.b1.xyz), normalize(g.b2.xyz)); }      // directions only: a part that is scaled keeps its relief
+
+// tiny grains: a sphere in some cells, cut by the surface. 0 = nothing .. 1 = middle of the grain
+float specks(vec3 p, float cell, float prob, int seed) {
+    vec3 q = p / cell; vec3 h = hash33(ivec3(floor(q)) + seed);
+    if (h.x >= prob) return 0.0;
+    float r = 0.12 + 0.26 * fract(h.x * 977.0);
+    return max(0.0, 1.0 - length(fract(q) - vec3(0.4, h.yz * 0.2 + 0.4)) / r);
+}
+// all noises are taken once, at places that depend on the kind: separate copies per kind make the driver compile for minutes
+void photoMaterial(inout Surf s, GMat m, int kind, float scale) {
+    float k = m.pat.w;
+    vec3 PM = previewMode() ? s.Pm * 0.12 : s.Pm;
+    vec3 q = PM * scale;
+    float side = 1.0, band = 0.5, line = 0.0, wr = 0.0, an = 0.0;
+    float R = 0.0, rr = 0.0;
+    float ps = previewMode() ? 0.12 : 1.0, plate = 0.0;
+    vec3 ax = vec3(0, 0, 1), across = vec3(0, 1, 0), an3 = abs(s.Nm);
+    bool milled = kind == 22, weave = kind == 23, foam = kind == 24, fleck = kind == 25;
+    if (an3.y > an3.x && an3.y > an3.z) across = vec3(0, 0, 1);
+    if (kind == 18 || milled || weave) {           // where on the wheel, the turned part or the plate are we?
+        vec3 c = vec3(0, 1, 0); R = kind == 18 ? 1.0 : 0.0;
+        if (!previewMode()) { R = 0.0; if (s.objId >= 0 && s.objId < parts.length()) { c = parts[s.objId].c.xyz; R = parts[s.objId].c.w; ax = parts[s.objId].a.xyz; plate = parts[s.objId].a.w; } }
+        if (weave) R = 0.0;
+        if (R > 0.0) {
+            vec3 d = s.Pm - c; float w = dot(d, ax); d -= ax * w; rr = length(d) / R; wr = w / R;
+            vec3 u, v; onb(ax, u, v); an = atan(dot(d, v), dot(d, u));
+            side = smoothstep(0.35, 0.75, abs(dot(normalize(s.Nm), ax)));
+            across = side > 0.5 ? d / max(length(d), 1e-6) : ax;
+            float sec = an * 5.5 / PI + 40.0, id = floor(sec);                                  // vent lines of the mould
+            float off = (fract(sec) - 0.3 - 0.4 * hash33(ivec3(int(id), 3, 9)).x) * PI / 5.5 * rr * R * ps;
+            line = (1.0 - smoothstep(0.00025, 0.0007, abs(off))) * side;
+        }
+    }
+    float cut0 = 0.0; bool spoke = false;
+    if (milled && R > 0.0 && m.p1.w > 1.5 && m.p1.w < 100.0 && side > 0.5) {      // a wheel: "flake scale" = number of spokes, flake colour = angle of the first one, radius where the spokes end (m)
+        vec3 d = s.Pm - parts[s.objId].c.xyz; d -= ax * dot(d, ax); vec3 u = ax.x > 0.5 ? vec3(0, 0, 1) : vec3(1, 0, 0), v = ax.y > 0.5 ? vec3(0, 0, 1) : vec3(0, 1, 0);
+        if (length(d) < m.flake.y) {
+            float st6 = 2.0 * PI / m.p1.w, id = round((atan(dot(d, v), dot(d, u)) - m.flake.x) / st6), th = m.flake.x + id * st6;
+            across = v * cos(th) - u * sin(th); cut0 = dot(d, across) * ps + 0.037 * id; spoke = true;      // every spoke is brushed along its own length
+        }
+    }
+    float cut = spoke ? cut0 : milled ? (R > 0.0 ? (side > 0.5 ? rr : wr) * R * ps : dot(PM, across)) : 0.0;      // counts the cutter lines
+    if (milled) cut *= scale;      // texture scale of the material: 2 = lines half as wide
+    bool cast_ = kind == 17, tyre = kind == 18, hot = kind == 19;
+    const mat3 turn = mat3(0.36, 0.48, -0.80, -0.80, 0.60, 0.0, 0.48, 0.64, 0.60);               // off the axes: no blocky clouds
+    vec3 qa = q; q = turn * q;
+    vec3 st = turn * (qa * vec3(0.45, 1.0, 1.0));                                                          // hot metal is drawn out along the gas stream
+    float big = nz(fleck ? q * 1000.0 : cast_ ? q * 7.0 : tyre ? q * 9.0 : hot ? st * 5.5 + 11.0 : q * 9.0);
+    float mid = nz(fleck ? q * 2000.0 + 4.0 : cast_ ? q * 31.0 + 4.0 : tyre ? q * 36.0 + 7.0 : hot ? q * 27.0 + 3.0 : q * 22.0);
+    float broad = cast_ || kind >= 20 ? 0.5 : nz(tyre ? q * 5.0 + 2.0 : st * 3.2);
+    float grain = kind == 20 || cast_ ? scale : foam ? max(scale * 0.2, 1.0) : 1.0;      // the fine grain follows the texture scale too (foam: from 5 on)
+    float fine = valueNoise(PM * grain * (cast_ ? 850.0 : tyre ? 1000.0 : hot ? 700.0 : foam ? 620.0 : 1500.0));
+    // tyre: rings of the sidewall or wear lines of the tread; hot metal: wiping marks
+    float l1 = valueNoise(milled ? vec3(cut * 5200.0, dot(q, vec3(9.0)), 3.0) : tyre ? mix(vec3(wr * 34.0, cos(an) * 2.0, sin(an) * 2.0), vec3(rr * 17.0 + big * 0.8, cos(an) * 1.6, sin(an) * 1.6), step(0.5, side)) : vec3(qa.x * 7.0, qa.y * 210.0, qa.z * 210.0));
+    float l2 = milled ? valueNoise(vec3(cut * 900.0, 7.0, 1.0)) : tyre ? valueNoise(mix(vec3(wr * 120.0, cos(an) * 6.0, sin(an) * 6.0), vec3(rr * 46.0 + mid, cos(an) * 4.0, sin(an) * 4.0), step(0.5, side))) : 0.5;
+    vec3 g1 = vnoise3(PM * grain * (fleck ? 1000.0 * scale : cast_ ? 900.0 : tyre ? 1100.0 : hot ? 650.0 : foam ? 900.0 : 1500.0));
+    vec3 g2 = vnoise3(cast_ ? q * 170.0 : tyre ? q * 75.0 : hot ? q * 16.0 : foam ? PM * grain * 420.0 : PM * grain * 520.0);
+    vec3 bend = vec3(0);
+    if (fleck) {                // metallic paint: a deep ground, coloured flecks of 1 mm, a trace of pale ones of 0.5 mm; every tiny flake
+        big = 0.55 + (big - 0.5) * 0.65;
+        vec3 col = mix(m.pat.rgb, s.base, clamp(big / 0.46, 0.0, 1.0));       // is a mirror tilted its own way (Nf), the clear coat has its own waves (N)
+        col *= 1.0 - 0.55 * clamp((big - 0.46) / 0.60, 0.0, 1.0);
+        s.base = mix(s.base, mix(col, mix(m.flake.rgb, s.base, clamp(mid / 0.45, 0.0, 1.0)), 0.10), k);
+        s.flakeCol = s.base; s.flake = m.p1.z;
+        s.N = normalize(s.N + g1 * 0.014 * k / max(1.0, scale));      // small models: finer waves are also flatter
+        return;
+    }
+    if (cast_) {                // sand / die casting: soft clouds, a skin of fine grain; no single pores, they are spots on a small part
+        float stain = smoothstep(0.42, 0.88, big * 0.55 + mid * 0.45);
+        s.base = mix(s.base, m.pat.rgb, 0.60 * stain * k) * (1.0 + (fine - 0.5) * 0.16 * k);
+        s.rough += k * ((mid - 0.45) * 0.16 + (fine - 0.5) * 0.10 + stain * 0.05);
+        bend = g1 * 0.13 + g2 * 0.045;
+    } else if (tyre) {          // a pale bloom that gathers along the rings of the sidewall, polished and dull zones
+        float lines = l1 * 0.62 + l2 * 0.38;
+        float ring = R > 0.0 ? smoothstep(0.045, 0.0, abs(rr - 0.905)) + 0.7 * smoothstep(0.03, 0.0, abs(rr - 0.77)) : 0.0;     // shoulder and rim line
+        float bloom = smoothstep(0.30, 0.95, big * 0.22 + mid * 0.20 + (R > 0.0 ? lines : 0.5) * 0.38 + ring * 0.38 * (0.4 + mid)) * mix(0.35, 1.0, side);
+        s.base = mix(s.base, m.pat.rgb, 0.55 * bloom * k) * (1.0 + (fine - 0.5) * 0.25 * k);
+        s.base *= (1.0 + (lines - 0.5) * 0.5 * (1.0 - side) * k) * (1.0 - 0.55 * line * k);
+        s.rough += k * (0.20 * (bloom - 0.45) + (broad - 0.5) * 0.18 + 0.14 * (1.0 - side));
+        bend = g1 * (0.10 + 0.14 * (1.0 - side)) + g2 * 0.022;
+    } else if (hot) {           // heat tints from straw to blue, soot in soft clouds, faint wiping marks
+        vec3 tint = mix(vec3(1.0), vec3(1.05, 0.86, 0.68), smoothstep(0.25, 0.50, broad));
+        tint = mix(tint, vec3(0.80, 0.70, 0.78), smoothstep(0.50, 0.68, broad));
+        tint = mix(tint, vec3(0.66, 0.78, 0.98), smoothstep(0.68, 0.88, broad));
+        s.base *= mix(vec3(1.0), tint, 0.38 * k);
+        float dark = smoothstep(0.34, 0.92, big * 0.70 + mid * 0.30) * k;
+        s.base = mix(s.base, m.pat.rgb, 0.82 * dark) * (1.0 + ((fine - 0.5) * 0.14 + (l1 - 0.5) * 0.18) * k);
+        s.metallic *= 1.0 - 0.55 * dark;
+        s.rough += k * (0.30 * dark + (l1 - 0.5) * 0.14 + (mid - 0.5) * 0.12);
+        bend = g1 * 0.05 + g2 * 0.022;
+    } else if (milled) {        // milled or turned: fine cutter lines, the light is drawn out across them
+        float path = l1 * 0.6 + l2 * 0.4 - 0.5;
+        s.base = mix(s.base, m.pat.rgb, 0.45 * k * smoothstep(0.35, 0.8, l2 * 0.6 + mid * 0.4)) * (1.0 + (path * 0.35 + (fine - 0.5) * 0.10) * k);
+        s.rough += k * (path * 0.10 + (mid - 0.5) * 0.06);
+        bend = across * (path * 0.16 + (rnd() - 0.5) * 0.22) + g1 * 0.03;
+    } else if (weave) {         // a carbon plate: 2x2 twill on the faces, the layers show on every cut edge
+        vec3 nw = abs(s.Nm) * vec3(1.0, 1.7, 1.0);      // one direction per surface, tilted wings count as lying: mixed directions draw the weave out to streaks
+        vec3 up = plate > 0.5 ? ax : nw.y > nw.x && nw.y > nw.z ? vec3(0, 1, 0) : nw.x > nw.z ? vec3(1, 0, 0) : vec3(0, 0, 1);
+        vec3 u = up.x > 0.5 ? vec3(0, 0, 1) : vec3(1, 0, 0), v = up.y > 0.5 ? vec3(0, 0, 1) : vec3(0, 1, 0);
+        if (plate > 0.5 && abs(dot(normalize(s.Nm), ax)) < 0.6) {
+            float h = dot(qa, ax) / 0.00022, id = floor(h); vec3 r = hash33(ivec3(int(id), 5, 2));
+            float ply = 0.35 + 0.9 * r.x * (0.5 + fine) + 0.35 * (mid - 0.5);
+            s.base = mix(s.base, m.pat.rgb, 0.6 * k * ply) * (1.0 - 0.5 * smoothstep(0.75, 1.0, fract(h)) * k);
+            s.rough += 0.12 * k; s.cc = 0.0;
+            bend = ax * (r.y - 0.5) * 0.30 + g1 * 0.12;
+        } else {
+            vec2 p = vec2(dot(qa, u), dot(qa, v)) / 0.0021; ivec2 c = ivec2(floor(p)); vec2 f = fract(p) - 0.5;
+            bool warp = ((c.x + c.y) & 3) < 2;                      // fibres along u or along v
+            vec3 side3 = warp ? v : u; float t = warp ? f.y : f.x, a = warp ? f.x : f.y;
+            int run = warp ? (c.x + c.y) & 3 : ((c.x + c.y) & 3) - 2;   // each float covers two cells
+            float bow = (float(run) + a + 0.5) - 1.0;               // -1 .. 1 along the float: it dives under at both ends
+            if (((c.x + c.y) & 3) >= 2) bow = -(1.0 - float(run) - (a + 0.5)) ;
+            float gap = smoothstep(0.38, 0.5, abs(t)), fib = valueNoise(vec3(warp ? p.y * 26.0 : p.x * 26.0, warp ? p.x : p.y, warp ? 1.0 : 9.0));
+            s.base = mix(s.base, m.pat.rgb, k * (0.25 + 0.55 * fib) * (warp ? 1.0 : 0.45)) * (1.0 - 0.8 * gap * k);
+            s.rough += k * ((fib - 0.5) * 0.12 + 0.10 * gap);
+            bend = side3 * (t * 0.28 + (rnd() - 0.5) * 0.75 + (fib - 0.5) * 0.16) + (warp ? u : v) * bow * 0.11;
+        }
+    } else if (foam) {          // closed cell foam: a crumbly skin of beads
+        s.base *= 1.0 + ((fine - 0.5) * 1.5 + (mid - 0.5) * 0.3) * k;
+        s.rough = 1.0;
+        bend = (g1 * 0.9 + g2 * 0.7) * 0.9;
+    } else {                    // nylon: a satin skin of very fine grain; 21 adds moulded honeycomb ribs
+        s.base *= 1.0 + ((fine - 0.5) * 0.30 + (mid - 0.5) * 0.25) * k;
+        s.rough += k * ((fine - 0.5) * 0.10 + (mid - 0.5) * 0.08);
+        bend = g1 * 0.17 + g2 * 0.05;
+        if (kind == 21) {
+            vec3 aw = abs(s.Nm), t1, t2; vec2 p;
+            if (aw.x > aw.y && aw.x > aw.z) { p = qa.zy; t1 = vec3(0, 0, 1); t2 = vec3(0, 1, 0); }
+            else if (aw.y > aw.z) { p = qa.xz; t1 = vec3(1, 0, 0); t2 = vec3(0, 0, 1); }
+            else { p = qa.xy; t1 = vec3(1, 0, 0); t2 = vec3(0, 1, 0); }
+            p /= 0.042;                                                                        // 42 mm across the flats
+            const vec2 r = vec2(1.0, 1.7320508), h = r * 0.5;
+            vec2 a = mod(p, r) - h, b = mod(p - h, r) - h, g = dot(a, a) < dot(b, b) ? a : b;
+            vec2 dir = vec2(1, 0); float dm = 0.0;
+            for (int i = 0; i < 3; ++i) {
+                vec2 n = vec2(cos(float(i) * PI / 3.0), sin(float(i) * PI / 3.0)); float d = dot(g, n);
+                if (abs(d) > dm) { dm = abs(d); dir = n * sign(d); }
+            }
+            float e = 0.5 - dm, x = clamp((e - 0.018) / 0.050, 0.0, 1.0);                      // rib 1.5 mm half width, rounded flanks
+            vec2 tl = -dir * sin(PI * x) * 0.85;
+            mat3 R = mat3(modelToWorld);
+            vec3 gw = R * (t1 * tl.x + t2 * tl.y);
+            s.N = normalize(s.N + (gw - s.N * dot(gw, s.N)) * (s.front ? 1.0 : -1.0));
+            s.base *= mix(1.0, 0.72, sin(PI * clamp((e - 0.05) / 0.06, 0.0, 1.0)));             // dust-free, darker foot of the rib
+            s.rough -= 0.07 * (1.0 - x) * k;                                                    // the ridge is rubbed smooth
+        }
+    }
+    if (onPart(s.objId)) bend = intoPose(s.objId) * bend;
+    s.N = normalize(s.N + bend * k);
+    s.Nf = s.N;
+    s.rough = clamp(s.rough, 0.05, 1.0);
+}
+
+void evalMaterial(inout Surf s, int mi) {
+    GMat m = mats[mi];
+    s.matId = mi;
+    s.kind = m.kind.x;
+    s.base = m.base.rgb; s.opacity = m.base.w;
+    s.metallic = m.p0.x; s.rough = m.p0.y; s.ior = max(m.p0.z, 1.01); s.trans = m.p0.w;
+    s.cc = m.p1.x; s.ccRough = m.p1.y; s.flake = m.p1.z;
+    s.flakeCol = m.flake.rgb; s.flakeRough = m.flake.w;
+    s.emis = m.emis.rgb; s.transCol = m.trans.rgb; s.thin = m.trans.w > 0.5;
+    s.specular = m.p2.x;
+    float texScale = m.p2.y;
+    bool tri = m.p2.z > 0.5;
+    if (m.tex.x >= 0) s.base *= pow(sampleTexUV(m.tex.x, s, texScale, tri).rgb, vec3(2.2));
+    if (m.tex.y >= 0) s.rough *= sampleTexUV(m.tex.y, s, texScale, tri).g;
+    if (m.tex.w >= 0) s.metallic *= sampleTexUV(m.tex.w, s, texScale, tri).b;
+    if (m.tex.z >= 0) {
+        // triplanar normal map (whiteout-style blend, approximate for uv mapping)
+        vec3 tn = sampleTexUV(m.tex.z, s, texScale, tri).xyz * 2.0 - 1.0;
+        tn.xy *= m.p2.w;
+        vec3 t, b; onb(s.N, t, b);
+        s.N = normalize(t * tn.x + b * tn.y + s.N * max(tn.z, 0.05));
+    }
+    int kind = m.kind.x;
+    if (kind == 7 && m.pat.w > 0.0) {         // carbon fibre
+        float dm;
+        float w = carbonWeave(s, texScale, dm);
+        s.base = mix(m.pat.rgb, s.base, 1.0 - w * m.pat.w);
+        s.rough = mix(s.rough * 1.6, s.rough * 0.7, w);
+        vec3 t, b; onb(s.N, t, b);
+        s.N = normalize(s.N + (dm > 0.5 ? t : b) * (w - 0.5) * 0.08);
+    } else if ((kind == 9 || kind == 10) && m.pat.w > 0.0) {  // leather grain / fabric
+        float n = valueNoise(s.Pm * texScale) * 0.6 + valueNoise(s.Pm * texScale * 2.7) * 0.4;
+        s.rough = clamp(s.rough * (0.75 + 0.5 * n * m.pat.w), 0.02, 1.0);
+        s.base *= 0.85 + 0.3 * n * m.pat.w;
+        vec3 g = vec3(valueNoise(s.Pm * texScale + 3.1), valueNoise(s.Pm * texScale + 7.7), valueNoise(s.Pm * texScale + 1.3)) - 0.5;
+        s.N = normalize(s.N + g * 0.12 * m.pat.w);
+    }
+    if (kind >= 11 && kind <= 16) applyPattern(s, m, kind, texScale);
+    s.rough = clamp(s.rough, 0.02, 1.0);
+    s.ccRough = clamp(s.ccRough, 0.02, 1.0);
+    s.flakeRough = clamp(s.flakeRough, 0.05, 1.0);
+    s.Nf = s.N;
+    if (s.flake > 0.0) {
+        vec3 h = hash33(ivec3(floor(s.Pm * m.p1.w)));
+        s.Nf = normalize(s.N + (h * 2.0 - 1.0) * m.emis.w);
+        if (dot(s.Nf, s.N) < 0.2) s.Nf = s.N;
+        s.flake *= step(0.25, h.x); // empty cells: not every spot holds a flake
+    }
+}
+
+// ------------------------------------------------------------------ BSDF
+struct Lobes { float coat; float spec; float flake; float diff; float trans; float sum; };
+
+Lobes lobeWeights(Surf s, vec3 wo) {
+    Lobes l;
+    float NoV = max(dot(s.N, wo), 1e-4);
+    float fc = s.cc * Fschlick1(0.04, NoV);
+    float att = 1.0 - fc;
+    float f0d = 0.04 * s.specular * pow((s.ior - 1.0) / (s.ior + 1.0) / 0.2, 2.0);
+    vec3 f0 = mix(vec3(f0d), s.base, s.metallic);
+    float dielectric = 1.0 - s.metallic;
+    float tr = dielectric * s.trans;
+    l.coat = fc;
+    l.spec = att * lum(FschlickV(f0, NoV)) * (1.0 - tr);
+    l.flake = att * dielectric * s.flake * max(lum(s.flakeCol), 0.05) * 0.6;
+    l.diff = att * dielectric * (1.0 - s.trans) * (1.0 - s.flake * 0.7) * max(lum(s.base), 0.02) * (1.0 - Fschlick1(f0d, NoV));
+    l.trans = att * tr;
+    l.sum = l.coat + l.spec + l.flake + l.diff + l.trans;
+    return l;
+}
+
+// f * cos for all non-delta lobes; pdf is the combined sampling pdf of those lobes
+vec3 evalBSDF(Surf s, vec3 wo, vec3 wi, Lobes l, out float pdf) {
+    pdf = 0.0;
+    vec3 f = vec3(0);
+    if (l.sum <= 0.0) return f;
+    float NoL = dot(s.N, wi), NoV = dot(s.N, wo);
+    float f0d = 0.04 * s.specular * pow((s.ior - 1.0) / (s.ior + 1.0) / 0.2, 2.0);
+    vec3 f0 = mix(vec3(f0d), s.base, s.metallic);
+    float fc = s.cc * Fschlick1(0.04, max(NoV, 1e-4));
+    float att = 1.0 - fc;
+    float dielectric = 1.0 - s.metallic;
+    float tr = dielectric * s.trans;
+    if (NoL > 0.0) {
+        vec3 H = normalize(wo + wi);
+        float VoH = max(dot(wo, H), 0.0);
+        float a = s.rough * s.rough;
+        if (l.coat > 0.0) {
+            float ac = s.ccRough * s.ccRough;
+            f += vec3(s.cc * Fschlick1(0.04, VoH) * ggxEvalCos(s.N, wo, wi, ac));
+            pdf += l.coat / l.sum * ggxPdf(s.N, wo, wi, ac);
+        }
+        if (l.spec > 0.0) {
+            f += att * (1.0 - tr) * FschlickV(f0, VoH) * ggxEvalCos(s.N, wo, wi, a);
+            pdf += l.spec / l.sum * ggxPdf(s.N, wo, wi, a);
+        }
+        if (l.flake > 0.0) {
+            float af = s.flakeRough * s.flakeRough;
+            f += att * dielectric * s.flake * FschlickV(s.flakeCol, max(dot(wo, normalize(wo + wi)), 0.0)) * ggxEvalCos(s.Nf, wo, wi, af);
+            pdf += l.flake / l.sum * ggxPdf(s.Nf, wo, wi, af);
+        }
+        if (l.diff > 0.0) {
+            f += att * dielectric * (1.0 - s.trans) * (1.0 - s.flake * 0.7) * (1.0 - Fschlick1(f0d, NoV)) * s.base * (NoL / PI);
+            pdf += l.diff / l.sum * NoL / PI;
+        }
+        if (s.thin && l.trans > 0.0) {
+            // reflected share of the thin transmissive lobe
+            float F = Fschlick1(f0d, VoH);
+            f += vec3(att * tr * F * ggxEvalCos(s.N, wo, wi, a));
+            pdf += l.trans / l.sum * ggxPdf(s.N, wo, wi, a) * F;
+        }
+    } else if (s.thin && l.trans > 0.0) {
+        // thin rough transmission = mirrored reflection lobe
+        vec3 wm = wi - 2.0 * dot(wi, s.N) * s.N;
+        float a = s.rough * s.rough;
+        float VoH = max(dot(wo, normalize(wo + wm)), 0.0);
+        float F = Fschlick1(f0d, VoH);
+        f += att * tr * (1.0 - F) * s.transCol * ggxEvalCos(s.N, wo, wm, a);
+        pdf += l.trans / l.sum * ggxPdf(s.N, wo, wm, a) * (1.0 - F);
+    }
+    return f;
+}
+
+// samples a direction; weight = f*cos/pdf. delta=true marks solid refraction / mirror events (no MIS)
+bool sampleBSDF(Surf s, vec3 wo, Lobes l, out vec3 wi, out vec3 weight, out float pdf, out bool delta, out bool transmit) {
+    delta = false; transmit = false; pdf = 0.0; weight = vec3(0); wi = vec3(0);
+    if (l.sum <= 0.0) return false;
+    float r = rnd() * l.sum;
+    vec2 u = rnd2();
+    if (r < l.trans) {
+        float f0d = 0.04 * s.specular * pow((s.ior - 1.0) / (s.ior + 1.0) / 0.2, 2.0);
+        float a = s.rough * s.rough;
+        vec3 t, b; onb(s.N, t, b);
+        vec3 h = sampleVNDF(toLocal(wo, t, b, s.N), a, u);
+        vec3 H = h.x * t + h.y * b + h.z * s.N;
+        float VoH = max(dot(wo, H), 1e-4);
+        if (s.thin) {
+            float F = Fschlick1(f0d, VoH);
+            vec3 refl = reflect(-wo, H);
+            if (rnd() < F) { wi = refl; if (dot(wi, s.Ng) <= 0.0) return false; }
+            else { wi = refl - 2.0 * dot(refl, s.N) * s.N; transmit = true; }
+            delta = a < 0.002;
+            if (delta) {
+                // lobe weight (att * tr) over its pick probability (att * tr / sum) = sum
+                weight = (transmit ? s.transCol : vec3(1)) * G1(abs(dot(s.N, wi)), a * a) * l.sum;
+                pdf = 0.0;
+                return true;
+            }
+            vec3 fe = evalBSDF(s, wo, wi, l, pdf);
+            if (pdf <= 1e-12) return false;
+            weight = fe / pdf;
+            return true;
+        }
+        // solid dielectric
+        bool entering = s.front;
+        float eta = entering ? s.ior : 1.0 / s.ior;
+        float F = Fdielectric(VoH, eta);
+        if (rnd() < F) {
+            wi = reflect(-wo, H);
+            if (dot(wi, s.Ng) <= 0.0) return false;
+            weight = vec3(1);
+        } else {
+            vec3 rf = refract(-wo, H, 1.0 / eta);
+            if (dot(rf, rf) < 1e-6) { wi = reflect(-wo, H); weight = vec3(1); }
+            else { wi = normalize(rf); transmit = true; weight = s.transCol; }
+        }
+        weight *= G1(abs(dot(s.N, wi)), a * a) * l.sum;
+        delta = true;
+        return true;
+    }
+    r -= l.trans;
+    if (r < l.coat) wi = ggxSample(s.N, wo, s.ccRough * s.ccRough, u);
+    else if ((r -= l.coat) < l.spec) wi = ggxSample(s.N, wo, s.rough * s.rough, u);
+    else if ((r -= l.spec) < l.flake) wi = ggxSample(s.Nf, wo, s.flakeRough * s.flakeRough, u);
+    else {
+        vec3 t, b; onb(s.N, t, b);
+        float rr = sqrt(u.x), ph = 2.0 * PI * u.y;
+        vec3 d = vec3(rr * cos(ph), rr * sin(ph), sqrt(max(0.0, 1.0 - u.x)));
+        wi = d.x * t + d.y * b + d.z * s.N;
+    }
+    if (dot(wi, s.Ng) <= 0.0 || dot(wi, s.N) <= 0.0) return false;
+    vec3 f = evalBSDF(s, wo, wi, l, pdf);
+    if (pdf <= 1e-12) return false;
+    weight = f / pdf;
+    return true;
+}
+
+// ------------------------------------------------------------------ lights
+vec3 emitterRadiance(GLight l, vec2 uv, bool front, float cosL) {
+    if (!front && (int(l.n.w) & 2) == 0) return vec3(0);
+    float soft = l.v.w;
+    vec3 L = l.L.rgb;
+    if (soft > 0.0) {
+        float eu = smoothstep(0.0, soft, 1.0 - abs(uv.x));
+        float ev = smoothstep(0.0, soft, 1.0 - abs(uv.y));
+        L *= mix(l.x.z, 1.0, eu * ev);
+    }
+    if (l.x.x > -0.5) L *= smoothstep(l.x.x, l.x.y, cosL);
+    return L;
+}
+
+float lightSelectPdf(int i) {
+    float prev = i > 0 ? lights[i - 1].L.w : 0.0;
+    return lights[i].L.w - prev;
+}
+
+int pickEmitter(float r) {
+    for (int i = 0; i < counts.y; ++i) if (r <= lights[i].L.w) return i;
+    return counts.y - 1;
+}
+
+// ------------------------------------------------------------------ stickers
+void applyDecals(inout Surf s) {
+    for (int i = 0; i < decalInfo.x; ++i) {
+        GDecal d = decals[i];
+        if (d.c.w >= 0.0 && int(d.c.w + 0.5) != s.objId) continue;
+        vec3 r = s.Pm - d.c.xyz;
+        float lu = dot(r, d.u.xyz), lv = dot(r, d.v.xyz), ln = dot(r, d.n.xyz);
+        if (abs(lu) > 1.0 || abs(lv) > 1.0 || abs(ln) > 1.0) continue;
+        // only surfaces that face the projector (either way round: CAD normals are not always outward)
+        if (abs(dot(normalize(s.Nm), normalize(d.n.xyz))) < 0.15) continue;
+        vec2 uv = vec2(lu, -lv) * 0.5 + 0.5;
+        int fl = int(d.tint.w + 0.5);
+        if ((fl & 1) != 0) uv.x = 1.0 - uv.x;
+        if ((fl & 2) != 0) uv.y = 1.0 - uv.y;
+        vec4 t = textureLod(uDecalTex, vec3(uv, d.p.w), 0.0);
+        float a = t.a * d.p.x;
+        if (a <= 0.002) continue;
+        vec3 col = pow(t.rgb, vec3(2.2)) * d.tint.rgb;
+        s.base = mix(s.base, col, a);
+        s.metallic = mix(s.metallic, d.p.z, a);
+        s.rough = mix(s.rough, max(d.p.y, 0.02), a);
+        s.flake *= 1.0 - a;
+        s.trans *= 1.0 - a;
+        s.opacity = mix(s.opacity, 1.0, a);
+    }
+}
+
+// ------------------------------------------------------------------ material layers
+// Deposits (dust, mud, rust ...) are chosen per sample with their local opacity: the average over the samples is the
+// exact blend of both surfaces, so a dust veil keeps the gloss underneath. Marks (scratches, waves, drops) bend the normal.
+struct GLayer { vec4 a; vec4 b; vec4 c; vec4 d; vec4 e; ivec4 t; };
+// a: kind, amount, coverage, scale   b: colour, roughness   c: up, low, crevice, edge   d: low height, breakup, seed, relief   e: metallic, direction, texture scale, -
+layout(std430, binding = 7) readonly buffer LayerBuf { GLayer layers[]; };
+
+vec3 vnoise3(vec3 p) {     // three independent noises, -0.5 .. 0.5: a smooth random slope
+    ivec3 i = ivec3(floor(p)); vec3 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(hash33(i), hash33(i + ivec3(1, 0, 0)), f.x), mix(hash33(i + ivec3(0, 1, 0)), hash33(i + ivec3(1, 1, 0)), f.x), f.y),
+               mix(mix(hash33(i + ivec3(0, 0, 1)), hash33(i + ivec3(1, 0, 1)), f.x), mix(hash33(i + ivec3(0, 1, 1)), hash33(i + ivec3(1, 1, 1)), f.x), f.y), f.z) - 0.5;
+}
+float nz(vec3 p) { return clamp((fbm(p) - 0.22) / 0.50, 0.0, 1.0); }      // fbm stretched to 0..1
+vec2 rot2(vec2 p, float a) { float c = cos(a), s = sin(a); return vec2(c * p.x - s * p.y, s * p.x + c * p.y); }
+
+// is something close in front of the surface (crevice), or does the body end right behind it (edge)?
+bool nearHit(vec3 P, vec3 dir, float reach, bool world, out vec3 Nh) {
+    Hit h; h.t = reach; h.kind = K_NONE; h.id = -1; h.bc = vec2(0); h.ord = 0;
+    if (previewMode()) return false;
+    if (world ? decalInfo.y <= 0 : counts.z == 0) return false;
+    traverseBVH(world ? uint(decalInfo.y - 1) : 0u, world ? P : (worldToModel * vec4(P, 1)).xyz, world ? dir : (worldToModel * vec4(dir, 0)).xyz, 0.0, h);
+    if (h.kind == K_NONE) return false;
+    Nh = normalize((world ? mat3(1.0) : mat3(modelToWorld)) * cross(verts[h.ord * 3 + 1].xyz, verts[h.ord * 3 + 2].xyz));
+    return true;
+}
+// crevice: something close in front; edge: the body ends right beside this point
+float nearMask(Surf s, bool edge, float reach, bool world) {
+    vec3 t, b, nh; onb(s.Ng, t, b);
+    vec2 u = rnd2(); float r = edge ? 1.0 : sqrt(u.x), ph = 2.0 * PI * u.y;
+    vec3 d = normalize(t * r * cos(ph) + b * r * sin(ph) + s.Ng * (edge ? -0.35 : sqrt(1.0 - u.x)));
+    if (!nearHit(s.P + s.Ng * (edge ? -4e-4 : 1e-3), d, edge ? reach * (0.3 + 0.7 * u.x) : 0.10 * rnd() + 0.004, world, nh)) return 0.0;
+    return !edge || abs(dot(nh, s.Ng)) < 0.82 ? 1.0 : 0.0;      // the far side of a thin sheet is no edge
+}
+
+void deposit(inout Surf s, vec3 col, float rough, float metal) {
+    s.base = col; s.rough = clamp(rough, 0.03, 1.0); s.metallic = metal; s.cc = 0.0; s.flake = 0.0; s.trans = 0.0; s.emis = vec3(0); s.specular = 0.4; s.opacity = 1.0;
+}
+
+// one round mark per cell; d = 0 in the middle .. 1 at the rim, dir points outwards
+bool splat(vec2 p, float size, float prob, int seed, out float d, out vec2 dir, out vec3 h) {
+    vec2 q = p / (size * 2.2);
+    ivec2 c = ivec2(floor(q));
+    h = hash33(ivec3(c, seed));
+    if (h.x >= prob) return false;
+    vec3 k = hash33(ivec3(c, seed + 101));
+    float r = (0.25 + 0.75 * k.z * k.z) * 0.5;
+    vec2 e = (fract(q) - (r + (1.0 - 2.0 * r) * vec2(h.y, k.x))) * 2.2 * size;
+    float l = length(e);
+    dir = e / max(l, 1e-7);
+    d = l / (r * 2.2 * size * (0.80 + 0.36 * valueNoise(vec3(dir * 1.7, h.z * 40.0 + float(seed)))));
+    return d < 1.0;
+}
+
+void applyLayers(inout Surf s, ivec4 lay, vec3 wo, bool world) {
+    vec3 PM = s.Pm, NM = s.Nm;
+    mat3 R = world ? mat3(1.0) : mat3(modelToWorld);
+    if (!world && onPart(s.objId)) {            // dirt and scratches belong to the part, too
+        GPart g = parts[s.objId]; vec4 p4 = vec4(s.Pm, 1.0);
+        PM = vec3(dot(g.b0, p4), dot(g.b1, p4), dot(g.b2, p4)); NM = normalize(vec3(dot(g.b0.xyz, s.Nm), dot(g.b1.xyz, s.Nm), dot(g.b2.xyz, s.Nm)));
+        R = R * intoPose(s.objId);
+    }
+    if (previewMode()) PM *= 0.12;              // the ball stands for a 24 cm sample
+    float floorY = previewMode() ? 0.0 : floorP.z;
+    vec3 w3 = pow(abs(NM), vec3(6.0)); w3 /= w3.x + w3.y + w3.z + 1e-9;
+    for (int li = lay.x; li < lay.x + lay.y; ++li) {
+        GLayer l = layers[li];
+        int kind = int(l.a.x + 0.5), seed = int(l.d.z);
+        float amount = l.a.y, cover = l.a.z, sc = l.a.w;
+        // --- where it may sit
+        float place = 1.0;
+        float top = maxc(l.c.xyz); top = max(top, l.c.w);
+        vec3 sh = PM + float(seed) * 3.17;
+        float patch_ = mix(1.0, nz(sh * 5.0 / max(sc, 0.3)) * 1.5, l.d.y);
+        if (top > 0.0) {
+            float un = 1.0;
+            if (l.c.x > 0.0) un *= 1.0 - l.c.x / top * smoothstep(0.15, 0.95, s.N.y);
+            if (l.c.y > 0.0) {
+                float hgt = (s.P.y - floorY) * (previewMode() ? 0.3 : 1.0) + (nz(sh * 7.0) - 0.5) * 0.35 * l.d.x;
+                float f = clamp(1.0 - hgt / max(l.d.x, 0.01), 0.0, 1.0);
+                un *= 1.0 - l.c.y / top * f * sqrt(f);
+            }
+            for (int k = 0; k < 2; ++k) {
+                float wk = k == 0 ? l.c.z : l.c.w;
+                if (wk > 0.0) un *= 1.0 - wk / top * nearMask(s, k == 1, 0.006 * sc, world);
+            }
+            place = (1.0 - top) + top * (1.0 - un);
+        }
+        if (place <= 0.002) continue;
+        // --- a plane to draw on, picked per sample so there are no seams
+        float pr = rnd(); vec2 p; vec3 t1, t2;
+        if (pr < w3.x) { p = PM.zy; t1 = vec3(0, 0, 1); t2 = vec3(0, 1, 0); }
+        else if (pr < w3.x + w3.y) { p = PM.xz; t1 = vec3(1, 0, 0); t2 = vec3(0, 0, 1); }
+        else { p = PM.xy; t1 = vec3(1, 0, 0); t2 = vec3(0, 1, 0); }
+        p += float(seed) * 0.731;
+        t1 = R * t1; t2 = R * t2;
+        vec2 tilt = vec2(0);
+        vec3 col = l.b.rgb;
+        if (kind == 0) {                        // dust: a veil, denser where the view is low, with single grains
+            float m = amount * place * patch_ * (0.75 + 0.5 * valueNoise(PM * 700.0 / sc));
+            m = 1.0 - pow(1.0 - clamp(m, 0.0, 0.995), 0.35 + 0.65 / max(dot(s.N, wo), 0.12));
+            if (hash33(ivec3(floor(PM * 1400.0 / sc)) + seed).x < 0.02 * amount * place) m = 0.9;
+            if (rnd() < m) deposit(s, col * (0.85 + 0.3 * valueNoise(PM * 260.0)), l.b.w, 0.0);
+        } else if (kind == 1) {                 // mud: thrown drops in four sizes, closing to a crust where it is dense
+            float f = cover * place * mix(1.0, patch_, 0.7);
+            float crust = smoothstep(1.02 - f * sqrt(f) * 0.95, 1.08 - f * sqrt(f) * 0.95, nz(sh * 11.0 / sc) * 0.8 + 0.2 * valueNoise(PM * 160.0 / sc));
+            vec2 q = rot2(p, l.e.y + 0.5); q.x *= 0.62;            // drops are drawn out along the throw
+            float d = 1.0; vec2 dir = vec2(0); vec3 h; bool hit = rnd() < crust;
+            float body = hit ? 1.0 : 0.0;
+            float sizes[4] = float[4](0.013, 0.0062, 0.0030, 0.0015);
+            for (int k = 0; k < 4 && !hit; ++k)
+                if (splat(rot2(q, float(k) * 1.1), sizes[k] * sc, clamp(f * f * (0.7 + 0.5 * float(k)), 0.0, 0.95), seed * 13 + k, d, dir, h)) { hit = true; dir = rot2(dir, -float(k) * 1.1); }
+            if (hit) {
+                if (rnd() < amount) {
+                    float tone = valueNoise(PM * 90.0 / sc) * 0.5 + valueNoise(PM * 420.0) * 0.5;
+                    deposit(s, col * (0.65 + 0.7 * tone), l.b.w, 0.0);
+                    if (body < 0.5) tilt += dir * d * d * d * 1.3 * l.d.w;
+                    vec3 g = vnoise3(PM * 240.0 / sc) + 0.6 * vnoise3(PM * 900.0);
+                    tilt += vec2(dot(g, vec3(1, 0.3, 0)), dot(g, vec3(0, 0.3, 1))) * 0.9 * l.d.w;
+                }
+            } else if (rnd() < 0.40 * f * amount) deposit(s, col * 1.35, 1.0, 0.0);      // dried splash water in between
+        } else if (kind == 2) {                 // single scratches
+            for (int k = 0; k < 5; ++k) {
+                float cell = (k < 2 ? 0.17 : 0.06) * sc;
+                vec2 q = rot2(p, float(k) * 1.27 + float(seed)) / cell;
+                ivec2 c = ivec2(floor(q));
+                vec3 h = hash33(ivec3(c, seed * 7 + k + 300)), g = hash33(ivec3(c, seed * 7 + k + 400));
+                if (h.x > cover * place * (k < 2 ? 0.5 : 0.9)) continue;
+                float an = l.e.y + (h.y - 0.5) * 2.2 - float(k) * 1.27 - float(seed);
+                vec2 u = vec2(cos(an), sin(an)), e = fract(q) - 0.5 - (g.xy - 0.5) * 0.2;
+                float al = dot(e, u), hl = 0.12 + 0.28 * g.z;
+                if (abs(al) > hl) continue;
+                float ac = (e.x * -u.y + e.y * u.x + (al * al - 0.02) * (h.z - 0.5) * 0.5) * cell;
+                float wd = (0.00010 + 0.00022 * h.z * h.z) * (0.5 + l.d.w) * (1.0 - pow(abs(al) / hl, 3.0));
+                if (abs(ac) > wd) continue;
+                tilt += vec2(-u.y, u.x) * (ac / wd) * 0.45 * l.d.w * amount;
+                s.ccRough = max(s.ccRough, 0.18); s.rough = max(s.rough, 0.25);
+                if (rnd() < amount * (0.35 + 0.65 * h.z)) { s.base = mix(s.base, col, 0.75); s.cc *= 0.35; s.flake *= 0.3; s.rough = max(s.rough, 0.45); s.trans *= 0.4; }
+                break;
+            }
+        } else if (kind == 3) {                 // polishing hairlines: one of eight families per sample
+            int k = int(rnd() * 8.0);
+            float a0 = float(k) * PI / 8.0 + float(seed);
+            vec2 q = rot2(p, a0) / sc;
+            q.y += 0.010 * sin(q.x * 26.0 + float(k)) ;          // the hand moves in arcs
+            ivec2 c = ivec2(floor(q / vec2(0.028, 0.00045)));
+            vec3 h = hash33(ivec3(c, seed * 5 + k + 700));
+            if (h.x < 0.75 * cover * place * min(patch_ + 0.4, 1.0)) {
+                float g = (h.y - 0.5) * 2.0;
+                tilt += rot2(vec2(0, 1), -a0) * g * abs(g) * 0.11 * amount;
+                s.ccRough = max(s.ccRough, 0.03 + 0.06 * amount);
+            }
+        } else if (kind == 4) {                 // orange peel: 2.5 to 7 mm waves
+            vec3 g = vnoise3(sh * 162.5 / sc) + 0.25 * vnoise3(sh * 412.5 / sc);
+            vec3 tg = (R * (g - NM * dot(g, NM))) * 0.020 * amount * place;
+            s.N = normalize(s.N + tg); s.Nf = normalize(s.Nf + tg);
+        } else if (kind == 5) {                 // stone chips: small pale flecks that sit together in loose groups, clean paint between them
+            float d; vec2 dir; vec3 h;
+            float group = mix(1.0, 1.6 * smoothstep(0.50, 0.85, nz(sh * 4.2 / max(sc, 0.3))), l.d.y);
+            float sizes[3] = float[3](0.0026, 0.0016, 0.0009);
+            for (int k = 0; k < 3; ++k)
+                if (splat(rot2(p, float(k) * 0.9) * vec2(1.0, 1.9), sizes[k] * sc, cover * place * group * (0.05 + 0.13 * float(k)), seed * 11 + k + 900, d, dir, h)) {
+                    if (d * (0.55 + 1.3 * valueNoise(PM * 1700.0 / sc)) > 0.95) break;       // torn, never a round dot
+                    if (rnd() < amount * (0.35 + 0.65 * h.y)) {
+                        deposit(s, col * (0.6 + 0.8 * h.z), l.b.w, 0.0);
+                        tilt -= rot2(dir, -float(k) * 0.9) * d * d * 0.5 * l.d.w;
+                    }
+                    break;
+                }
+        } else if (kind == 6 || kind == 11 || kind == 12) {     // worn edges, a second paint / rust, a texture set
+            float n = nz(sh * (kind == 6 ? 60.0 : 9.0) / sc) * 0.75 + 0.25 * valueNoise(PM * 260.0 / sc);
+            float m = kind == 6 ? step(1.0 - cover, n) * place : smoothstep(1.0 - cover * place, 1.03 - cover * place, mix(0.5, n, max(l.d.y, 0.02)) * 0.98 + 0.01);
+            if (cover * place >= 0.999) m = 1.0;
+            if (rnd() < m * amount) {
+                float rough = l.b.w, metal = l.e.x;
+                if (kind == 12) {
+                    vec2 tuv = p * l.e.z;
+                    if (l.t.x >= 0) col *= pow(textureLod(uTex, vec3(tuv, float(l.t.x)), 0.0).rgb, vec3(2.2));
+                    if (l.t.y >= 0) rough *= textureLod(uTex, vec3(tuv, float(l.t.y)), 0.0).g;
+                    if (l.t.z >= 0) { vec3 tn = textureLod(uTex, vec3(tuv, float(l.t.z)), 0.0).xyz * 2.0 - 1.0; tilt += tn.xy * 2.0 * l.d.w; }
+                } else {
+                    float v = nz(sh * 38.0 / sc);
+                    col *= mix(1.0, 0.45 + 1.0 * v, l.d.y);
+                    vec3 g = vnoise3(PM * 420.0 / sc);
+                    tilt += g.xy * 0.7 * l.d.w * (1.0 - metal);
+                }
+                deposit(s, col, rough, metal);
+            }
+        } else if (kind == 7) {                 // smudges: wiped grease, in arcs, plus a few finger-sized marks
+            vec2 q = rot2(p, l.e.y + 0.7 + 1.4 * valueNoise(sh * 3.0));
+            float n = nz(vec3(q * vec2(9.0, 46.0) / sc, 3.0 + float(seed)));
+            float m = smoothstep(1.0 - cover, 1.35 - cover, n * 0.7 + 0.3 * patch_) * amount * place;
+            float d; vec2 dir; vec3 h;
+            if (splat(p, 0.011 * sc, 0.05 * cover, seed + 1700, d, dir, h)) m = max(m, amount * place * 0.8 * (0.5 + 0.5 * step(0.5, fract(length(p - dir) * 1600.0))));
+            s.ccRough = mix(s.ccRough, 0.32, m * 0.75); s.rough = mix(s.rough, max(s.rough, 0.42), m * 0.6);
+            if (s.trans > 0.0 && rnd() < 0.10 * m) deposit(s, vec3(0.5), 0.8, 0.0);
+        } else if (kind == 8) {                 // streaks
+            float ca = cos(l.e.y), sa = sin(l.e.y);
+            vec2 q = vec2(ca * p.x + sa * p.y, -sa * p.x + ca * p.y);
+            q.x += (valueNoise(vec3(q * vec2(6.0, 3.0), 2.0)) - 0.5) * 0.03;
+            float n = 0.6 * nz(vec3(q.x * 42.0 / sc, q.y * 1.5, float(seed))) + 0.4 * nz(vec3(q.x * 170.0 / sc, q.y * 3.5, float(seed) + 9.0));
+            float fade = 0.45 + 0.75 * valueNoise(vec3(q * vec2(20.0, 5.0), 4.0));
+            float m = smoothstep(1.0 - cover, 1.45 - cover, n) * fade * amount * place * 1.5;
+            if (rnd() < min(m, 0.97)) deposit(s, col * (0.8 + 0.4 * n), l.b.w, 0.0);
+        } else if (kind == 9) {                 // drops
+            float d; vec2 dir; vec3 h;
+            float sizes[4] = float[4](0.0052, 0.0030, 0.0017, 0.0009);
+            for (int k = 0; k < 4; ++k)
+                if (splat(rot2(p, float(k) * 1.4), sizes[k] * sc, cover * place * (0.30 + 0.15 * float(k)), seed * 17 + k + 1200, d, dir, h)) {
+                    tilt += rot2(dir, -float(k) * 1.4) * d * (0.35 + 0.9 * d * d) * 1.1 * l.d.w;
+                    s.cc = 1.0; s.ccRough = 0.02; s.base *= 0.80 + 0.25 * (1.0 - d); if (s.metallic < 0.5) s.rough = max(s.rough * 0.8, 0.03);
+                    break;
+                }
+        } else if (kind == 10) {                // a closed water film
+            float n = nz(sh * 1.1 / sc) * 0.86 + 0.14 * nz(sh * 9.0 / sc);
+            float th = 1.0 - cover * place, m = smoothstep(th, th + 0.05, n), damp = smoothstep(th - 0.16, th, n);
+            s.base *= mix(1.0, 0.50, damp * amount * (1.0 - s.metallic));
+            s.rough = mix(s.rough, s.rough * 0.7, damp * amount);
+            if (rnd() < m * amount) {
+                s.cc = 1.0; s.ccRough = 0.02;
+                s.N = normalize(mix(s.N, s.Ng, 0.97) + R * vnoise3(PM * 14.0) * 0.004); s.Nf = s.N;
+            } else s.ccRough = mix(s.ccRough, min(s.ccRough, 0.12), damp * amount);
+        }
+        if (dot(tilt, tilt) > 0.0) {
+            vec3 g = t1 * tilt.x + t2 * tilt.y;
+            g -= s.Ng * dot(g, s.Ng);
+            s.N = normalize(s.N + g); s.Nf = normalize(s.Nf + g);
+        }
+    }
+    s.ccRough = clamp(s.ccRough, 0.02, 1.0); s.rough = clamp(s.rough, 0.02, 1.0);
+    float c = dot(s.N, wo);
+    if (c < 0.02) s.N = normalize(s.N + (0.02 - c) * wo);
+}
+
+// ------------------------------------------------------------------ the air: haze and floating dust
+float hazeAt(vec3 p) {
+    if (air.y <= 0.0) return 1.0;
+    float n = clamp((fbm(p * 0.9 + vec3(0.0, 3.0, 0.0)) - 0.22) / 0.50, 0.0, 1.0);
+    return mix(1.0, 2.2 * n * n + 0.15, air.y);
+}
+float phaseHG(float c, float g) { float g2 = g * g; return (1.0 - g2) / (4.0 * PI * pow(max(1.0 + g2 - 2.0 * g * c, 1e-4), 1.5)); }
+// light that reaches a point in the air and is scattered towards the viewer (one emitter)
+vec3 airLight(vec3 p, vec3 rd, int li, float g) {
+    GLight el = lights[li];
+    vec2 u2 = rnd2() * 2.0 - 1.0;
+    vec3 dl = el.c.xyz + u2.x * el.u.xyz + u2.y * el.v.xyz - p;
+    float d2 = max(dot(dl, dl), 0.01), dd = sqrt(d2); dl /= dd;
+    float cosL = -dot(dl, el.n.xyz);
+    bool fr = cosL > 0.0;
+    if (!fr && (int(el.n.w) & 2) == 0) return vec3(0);
+    vec3 Le = emitterRadiance(el, u2, fr, abs(cosL));
+    if (maxc(Le) <= 0.0) return vec3(0);
+    return Le * shadowTrans(p, dl, dd - 1e-3) * (el.u.w * abs(cosL) / d2 / max(lightSelectPdf(li), 1e-6) * phaseHG(dot(rd, dl), g) * exp(-air.x * dd));
+}
+vec3 haze(vec3 ro, vec3 rd, float t, out float Tr) {
+    float sig = air.x;
+    t = min(t, 60.0);
+    Tr = exp(-sig * t);
+    vec3 c = envGradient(vec3(0, 1, 0)) * 0.5 * (1.0 - Tr);
+    if (counts.y == 0) return c;
+    int li = pickEmitter(rnd());
+    // equiangular sampling around the chosen light
+    vec3 lc = lights[li].c.xyz;
+    float dlt = dot(lc - ro, rd), D = max(length(ro + rd * dlt - lc), 0.05);
+    float ta = atan(-dlt / D), tb = atan((t - dlt) / D);
+    float x = D * tan(mix(ta, tb, rnd()));
+    float pdf = D / max((tb - ta) * (D * D + x * x), 1e-9);
+    float s = clamp(dlt + x, 0.0, t);
+    vec3 p = ro + rd * s;
+    if (misc.z > 0.5 && p.y <= floorP.z) return c;
+    vec3 v = airLight(p, rd, li, 0.35) * (sig * hazeAt(p) * exp(-sig * s) / pdf);
+    float m = maxc(v); if (m > misc.x) v *= misc.x / m;
+    return c + v;
+}
+// single grains: a sparse grid of tiny spheres along the first ray; sharp in the focal plane, soft discs in front of it
+vec3 motesAlong(vec3 ro, vec3 rd, float tmax, inout float cover) {
+    const float cell = 0.14;
+    tmax = min(tmax, 9.0);
+    vec3 q = ro / cell; ivec3 c = ivec3(floor(q));
+    vec3 inv = 1.0 / mix(rd, vec3(1e-7), lessThan(abs(rd), vec3(1e-7)));
+    ivec3 st = ivec3(sign(inv));
+    vec3 tm = ((vec3(c) + max(vec3(st), 0.0)) * cell - ro) * inv, dt = abs(cell * inv);
+    vec3 sum = vec3(0);
+    float px = 2.0 * camRight.w / float(frame.z) * 0.75;
+    for (int i = 0; i < 110; ++i) {
+        vec3 h = hash33(c + 5000);
+        if (h.x < air.z * 0.30) {
+            vec3 k = hash33(c + 9000);
+            float r = air.w * 0.5 * (0.4 + 1.6 * k.z * k.z * k.z);
+            vec3 m = (vec3(c) + 0.1 + 0.8 * vec3(h.y, h.z, k.x)) * cell;
+            float t = dot(m - ro, rd);
+            if (t > 0.35 && t < tmax) {
+                float R = max(r, px * t);
+                vec3 off = ro + rd * t - m;
+                if (dot(off, off) < R * R) {
+                    float a = min(1.0, r * r / (R * R)) * (1.0 + 3.0 * k.y);       // fibres and flat grains glint
+                    vec3 v = counts.y > 0 ? airLight(m, rd, pickEmitter(rnd()), 0.6) : vec3(0);
+                    float mm = maxc(v); if (mm > misc.x) v *= misc.x / mm;
+                    sum += v * a * 0.9; cover = max(cover, min(a, 1.0));
+                }
+            }
+        }
+        if (tm.x < tm.y && tm.x < tm.z) { if (tm.x > tmax) break; tm.x += dt.x; c.x += st.x; }
+        else if (tm.y < tm.z) { if (tm.y > tmax) break; tm.y += dt.y; c.y += st.y; }
+        else { if (tm.z > tmax) break; tm.z += dt.z; c.z += st.z; }
+    }
+    return sum;
+}
+
+// ------------------------------------------------------------------ surface construction
+Surf makeSurf(Hit h, vec3 O, vec3 D) {
+    Surf s;
+    s.P = O + D * h.t;
+    s.hasUV = false; s.uv = vec2(0); s.objId = -1;
+    if (h.kind == K_MESH) {
+        uvec4 a = tris[h.id * 2], b = tris[h.id * 2 + 1];
+        vec3 e1 = verts[h.ord * 3 + 1].xyz, e2 = verts[h.ord * 3 + 2].xyz;
+        vec3 v0 = verts[h.ord * 3].xyz;
+        float w0 = 1.0 - h.bc.x - h.bc.y;
+        vec3 nm = normalize(unpackOct(a.x) * w0 + unpackOct(a.y) * h.bc.x + unpackOct(a.z) * h.bc.y);
+        vec3 ngm = normalize(cross(e1, e2));
+        s.Pm = v0 + e1 * h.bc.x + e2 * h.bc.y;
+        s.Nm = nm;
+        bool set = isSet(h.id);
+        mat3 nmat = set ? mat3(1.0) : mat3(modelToWorld);
+        s.Ng = normalize(nmat * ngm);
+        s.N = normalize(nmat * nm);
+        // CAD data sometimes winds triangles against the stored normals: trust the vertex normals' side
+        if (dot(s.N, s.Ng) < 0.0) s.Ng = -s.Ng;
+        if ((b.w & 1u) != 0u) { s.hasUV = true; s.uv = unpackHalf2x16(b.x) * w0 + unpackHalf2x16(b.y) * h.bc.x + unpackHalf2x16(b.z) * h.bc.y; }
+        s.objId = set ? -3 : int(a.w >> 16);
+        s.matId = int(a.w & 0xffffu) + (set ? decalInfo.w : 0);
+    } else if (h.kind == K_SPHERE) {
+        vec3 n = normalize(s.P - vec3(0, 1, 0));
+        s.Ng = n; s.N = n; s.Pm = s.P; s.Nm = n; s.matId = 0; s.objId = 0;
+    } else { // floor
+        s.Ng = vec3(0, 1, 0); s.N = s.Ng; s.Pm = s.P; s.Nm = s.Ng; s.matId = int(misc.w); s.objId = -2;
+    }
+    s.front = dot(D, s.Ng) < 0.0;
+    if (!s.front) { s.Ng = -s.Ng; s.N = -s.N; }
+    // keep the shading normal on the visible side
+    vec3 wo = -D;
+    float c = dot(s.N, wo);
+    if (c < 0.02) s.N = normalize(s.N + (0.02 - c) * wo);
+    const vec3 UP = vec3(0, 1, 0);
+    bool sweep = h.kind == K_MESH && s.objId == -3 && mats[s.matId].kind.x == 26, cove = false; vec3 Nc = s.N; float up1 = sweep ? smoothstep(0.0, 0.22, 1.0 - s.Nm.y) : 0.0;
+    if (sweep && s.front && rnd() >= up1) {   // studio sweep: the floor's own surface at its foot, the wall colour higher up
+        cove = true; s.matId = int(misc.w); s.Pm = s.P; s.Nm = UP; s.N = UP;
+    }
+    vec3 Pw = s.Pm, Nw = s.Nm; bool body = h.kind == K_MESH && onPart(s.objId);
+    if (body) {                                 // textures belong to the part: look them up where it rests
+        GPart g = parts[s.objId]; s.Pm = vec3(dot(g.b0, vec4(Pw, 1)), dot(g.b1, vec4(Pw, 1)), dot(g.b2, vec4(Pw, 1)));
+        s.Nm = normalize(vec3(dot(g.b0.xyz, Nw), dot(g.b1.xyz, Nw), dot(g.b2.xyz, Nw)));
+    }
+    evalMaterial(s, s.matId);
+    if (cove) { s.N = normalize(Nc + (s.N - UP) * (1.0 - up1) * (1.0 - up1)); c = dot(s.N, wo); if (c < 0.02) s.N = normalize(s.N + (0.02 - c) * wo); s.Nf = s.N; }
+    if (sweep && !s.front) s.opacity = 0.0;                                     // seen from its front only: the camera may stand behind it
+    if (s.kind >= 17 && s.kind <= 25) photoMaterial(s, mats[s.matId], s.kind, mats[s.matId].p2.y);
+    if (body) { s.Pm = Pw; s.Nm = Nw; }
+    if (h.kind == K_FLOOR) { c = dot(s.N, wo); if (c < 0.02) s.N = normalize(s.N + (0.02 - c) * wo); }   // bumps seen at a low angle
+    if (h.kind == K_MESH && decalInfo.x > 0 && s.objId >= 0) applyDecals(s);
+    ivec4 lay = mats[s.matId].lay;
+    if (lay.y > 0 && (s.front || s.thin || s.trans <= 0.0)) applyLayers(s, lay, wo, h.kind != K_MESH || isSet(h.id));
+    return s;
+}
+
+// ------------------------------------------------------------------ main
+void main() {
+    ivec2 local = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 pix = local + tile.xy;
+    if (pix.x >= frame.z || pix.y >= frame.w) return;
+    gSeed = uint(pix.x) * 1973u + uint(pix.y) * 9277u + uint(frame.x) * 26699u;
+    if (misc.y > 1.5) {   // pick mode: one ray through pixel tile.zw, results in pickOut
+        if (local != ivec2(0)) return;
+        vec2 ndc0 = ((vec2(tile.zw) + 0.5) / vec2(frame.zw)) * 2.0 - 1.0;
+        ndc0.y = -ndc0.y;
+        vec3 d0 = normalize(camFwd.xyz + ndc0.x * camRight.w * camRight.xyz + ndc0.y * camUp.w * camUp.xyz);
+        Hit h0 = traceScene(camPos.xyz, d0, true);
+        if (sweepBack(h0, d0)) { float t0 = h0.t + 1e-3; h0 = traceScene(camPos.xyz + d0 * t0, d0, true); h0.t += t0; }
+        pickOut[0] = vec4(0.0, 0.0, 0.0, float(h0.kind));
+        pickOut[1] = vec4(0.0, 1.0, 0.0, -1.0);
+        pickOut[2] = vec4(camPos.xyz + d0 * h0.t, h0.t);
+        if (h0.kind == K_MESH && isSet(h0.id)) {      // scenery: a place in the studio, not a part
+            pickOut[0].w = float(K_FLOOR); pickOut[1].w = -3.0;
+        } else if (h0.kind == K_MESH) {
+            uvec4 a0 = tris[h0.id * 2];
+            vec3 pm0 = verts[h0.ord * 3].xyz + verts[h0.ord * 3 + 1].xyz * h0.bc.x + verts[h0.ord * 3 + 2].xyz * h0.bc.y;
+            vec3 nm = normalize(unpackOct(a0.x) * (1.0 - h0.bc.x - h0.bc.y) + unpackOct(a0.y) * h0.bc.x + unpackOct(a0.z) * h0.bc.y);
+            vec3 nw = normalize(mat3(modelToWorld) * nm);
+            if (dot(nw, d0) > 0.0) nm = -nm;   // towards the camera
+            pickOut[0] = vec4(pm0, float(h0.kind));
+            pickOut[1] = vec4(nm, float(int(a0.w >> 16)));
+        } else if (h0.kind == K_LIGHT) pickOut[1].w = float(0x10000 + h0.id);
+        return;
+    }
+    pcg(gSeed);
+
+    // camera ray (pixel jitter + thin lens)
+    vec2 jitter = rnd2();
+    vec2 ndc = ((vec2(pix) + jitter) / vec2(frame.zw)) * 2.0 - 1.0;
+    ndc.y = -ndc.y;
+    vec3 dir = normalize(camFwd.xyz + ndc.x * camRight.w * camRight.xyz + ndc.y * camUp.w * camUp.xyz);
+    vec3 ro = camPos.xyz;
+    if (camPos.w > 0.0) {
+        vec3 fp = ro + dir * (camFwd.w / dot(dir, camFwd.xyz));
+        vec2 lu = rnd2();
+        float rr = sqrt(lu.x) * camPos.w, ph = 2.0 * PI * lu.y;
+        ro += camRight.xyz * rr * cos(ph) + camUp.xyz * rr * sin(ph);
+        dir = normalize(fp - ro);
+    }
+    vec3 rd = dir;
+
+    vec3 L = vec3(0), T = vec3(1);
+    vec3 aovAlbedo = vec3(0), aovNormal = vec3(0);
+    bool aovDone = false;
+    int objId = -1;
+    bool lastDelta = true;
+    float lastPdf = 0.0;
+    vec3 lastP = ro;
+    int maxB = counts.w;
+    float grains = 0.0;
+
+    for (int depth = 0; depth <= maxB; ++depth) {
+        Hit h = traceScene(ro, rd, depth == 0);
+        if (depth == 0 && sweepBack(h, rd)) { ro += rd * (h.t + 1e-3); h = traceScene(ro, rd, true); }
+        if (depth == 0) objId = h.kind == K_MESH ? (isSet(h.id) ? -3 : int(tris[h.id * 2].w >> 16)) : (h.kind == K_LIGHT ? 0x10000 + h.id : (h.kind == K_FLOOR ? -2 : -1));
+        if (depth == 0 && air.z > 0.0) L += motesAlong(ro, rd, h.t, grains);
+        if (depth <= 1 && air.x > 0.0 && !previewMode()) { float tr; L += T * haze(ro, rd, h.t, tr); T *= tr; }
+        if (h.kind == K_NONE) {
+            vec3 e = depth == 0 ? envCamera(rd) : envLight(rd);
+            L += T * e;
+            if (!aovDone) { aovAlbedo = e / (1.0 + maxc(e)); aovNormal = vec3(0); aovDone = true; }
+            break;
+        }
+        if (h.kind == K_LIGHT) {
+            GLight l = lights[h.id];
+            if (l.c.w < 0.5) {
+                // emitter
+                bool front = dot(rd, l.n.xyz) < 0.0;
+                vec3 Le = h.bc.x > 5.0 ? vec3(0) : emitterRadiance(l, h.bc, front, abs(dot(rd, l.n.xyz)));
+                float w = 1.0;
+                if (!lastDelta && depth > 0) {
+                    float cosL = abs(dot(rd, l.n.xyz));
+                    float lp = lightSelectPdf(h.id) * h.t * h.t / max(l.u.w * cosL, 1e-8);
+                    w = lastPdf * lastPdf / (lastPdf * lastPdf + lp * lp);
+                }
+                vec3 c = T * Le * w;
+                if (depth > 0) { float m = maxc(c); if (m > misc.x) c *= misc.x / m; }
+                L += c;
+                if (!aovDone) { aovAlbedo = min(Le, vec3(1)); aovNormal = -rd; aovDone = true; }
+                break;
+            }
+            // reflection board / flag: diffuse two-sided card
+            vec3 P = ro + rd * h.t;
+            vec3 n = dot(rd, l.n.xyz) < 0.0 ? l.n.xyz : -l.n.xyz;
+            Surf s;
+            s.P = P; s.Ng = n; s.N = n; s.Pm = P; s.Nm = n; s.front = true; s.hasUV = false; s.uv = vec2(0); s.objId = h.id;
+            evalMaterial(s, int(l.n.w) >> 4);
+            // continue below with the generic surface code
+            if (!aovDone) { aovAlbedo = s.base; aovNormal = n; aovDone = true; }
+            vec3 wo = -rd;
+            Lobes lw = lobeWeights(s, wo);
+            if (counts.y > 0) {
+                int li = pickEmitter(rnd());
+                GLight el = lights[li];
+                vec2 u2 = rnd2() * 2.0 - 1.0;
+                vec3 lp = el.c.xyz + u2.x * el.u.xyz + u2.y * el.v.xyz;
+                vec3 dl = lp - s.P; float d2 = dot(dl, dl); float dd = sqrt(d2); dl /= dd;
+                float cosL = -dot(dl, el.n.xyz);
+                bool fr = cosL > 0.0;
+                if ((fr || (int(el.n.w) & 2) != 0) && dot(dl, s.Ng) > 0.0) {
+                    float lpdf = lightSelectPdf(li) * d2 / max(el.u.w * abs(cosL), 1e-8);
+                    float bp; vec3 f = evalBSDF(s, wo, dl, lw, bp);
+                    if (maxc(f) > 0.0) {
+                        vec3 tr = shadowTrans(offsetRay(s.P, s.Ng), dl, dd - 1e-3);
+                        float w = lpdf * lpdf / (lpdf * lpdf + bp * bp);
+                        vec3 c = T * f * emitterRadiance(el, u2, fr, abs(cosL)) * tr * w / lpdf;
+                        float m = maxc(c); if (depth > 0 && m > misc.x) c *= misc.x / m;
+                        L += c;
+                    }
+                }
+            }
+            vec3 wi, wt; float pdf; bool dl2, tm;
+            if (!sampleBSDF(s, wo, lw, wi, wt, pdf, dl2, tm)) break;
+            T *= wt; lastDelta = dl2; lastPdf = pdf;
+            ro = offsetRay(s.P, tm ? -s.Ng : s.Ng); rd = wi;
+            if (depth >= 3) { float q = min(maxc(T), 0.95); if (rnd() > q) break; T /= q; }
+            continue;
+        }
+
+        Surf s = makeSurf(h, ro, rd);
+        vec3 wo = -rd;
+
+        // cut-out opacity
+        if (s.opacity < 1.0 && rnd() > s.opacity) {
+            ro = offsetRay(s.P, -s.Ng); // pass straight through
+            continue;
+        }
+
+        if (!aovDone) {
+            bool glassy = s.trans > 0.5 && s.rough < 0.1;
+            bool mirror = s.metallic > 0.5 && s.rough < 0.1;
+            if (!glassy) {
+                aovAlbedo = mirror ? s.base : mix(s.base, vec3(1), s.cc * 0.0);
+                aovNormal = s.N; aovDone = true;
+            }
+        }
+
+        // emission of the surface itself
+        if (maxc(s.emis) > 0.0) {
+            vec3 c = T * s.emis;
+            L += c;
+        }
+
+        Lobes lw = lobeWeights(s, wo);
+
+        // next event estimation on one emitter
+        bool smoothOnly = lw.sum <= 0.0 || ((lw.trans / max(lw.sum, 1e-6)) > 0.999 && !s.thin);
+        if (counts.y > 0 && !smoothOnly) {
+            int li = pickEmitter(rnd());
+            GLight el = lights[li];
+            vec2 u2 = rnd2() * 2.0 - 1.0;
+            vec3 lp = el.c.xyz + u2.x * el.u.xyz + u2.y * el.v.xyz;
+            vec3 dl = lp - s.P; float d2 = dot(dl, dl); float dd = sqrt(d2); dl /= dd;
+            float cosL = -dot(dl, el.n.xyz);
+            bool fr = cosL > 0.0;
+            bool sameSide = dot(dl, s.Ng) > 0.0;
+            if ((fr || (int(el.n.w) & 2) != 0) && (sameSide || s.thin)) {
+                float lpdf = lightSelectPdf(li) * d2 / max(el.u.w * abs(cosL), 1e-8);
+                float bp; vec3 f = evalBSDF(s, wo, dl, lw, bp);
+                if (maxc(f) > 0.0) {
+                    vec3 tr = shadowTrans(offsetRay(s.P, sameSide ? s.Ng : -s.Ng), dl, dd - 1e-3);
+                    if (maxc(tr) > 0.0) {
+                        float w = lpdf * lpdf / (lpdf * lpdf + bp * bp);
+                        vec3 c = T * f * emitterRadiance(el, u2, fr, abs(cosL)) * tr * w / lpdf;
+                        float m = maxc(c); if (depth > 0 && m > misc.x) c *= misc.x / m;
+                        L += c;
+                    }
+                }
+            }
+        }
+
+        // continue the path
+        vec3 wi, wt; float pdf; bool isDelta, transmit;
+        if (!sampleBSDF(s, wo, lw, wi, wt, pdf, isDelta, transmit)) break;
+        T *= wt;
+        if (maxc(T) <= 0.0) break;
+        lastDelta = isDelta; lastPdf = pdf;
+        ro = offsetRay(s.P, transmit ? -s.Ng : s.Ng);
+        rd = wi;
+        if (depth >= 3) { float q = min(maxc(T), 0.95); if (rnd() > q) break; T /= q; }
+    }
+
+    if (any(isnan(L)) || any(isinf(L))) L = vec3(0);
+    vec4 acc = frame.y == 0 ? vec4(0) : imageLoad(uAccum, pix);
+    imageStore(uAccum, pix, acc + vec4(L, 1.0));
+    vec4 aa = frame.y == 0 ? vec4(0) : imageLoad(uAlbedo, pix);
+    aovAlbedo = min(aovAlbedo + grains * 0.6, vec3(1.0));     // tells the denoiser to keep the dust
+    imageStore(uAlbedo, pix, aa + vec4(aovAlbedo, 1.0));
+    vec4 an = frame.y == 0 ? vec4(0) : imageLoad(uNormal, pix);
+    imageStore(uNormal, pix, an + vec4(aovNormal, 1.0));
+    if (frame.y == 0 || (frame.y & 7) == 0) imageStore(uIds, pix, ivec4(objId));
+}
