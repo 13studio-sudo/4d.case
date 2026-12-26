@@ -64,7 +64,7 @@
   .doc-grid .prose td[data-l]::before { content: attr(data-l); display: block; margin-top: 8px; font-size: var(--fs-label); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-dim); }
 }
 /* the intro of the start page: MANTA RC as a still that turns when someone drags it (hero.js); wide on a desktop, a lower picture on a phone, so the whole car is always there */
-.hero h1 { white-space: nowrap; font-size: min(82px, calc((100vw - 2 * var(--gut) - 190px) / 14.1)); }      /* one line at every size, clear of the column on the right */
+.hero h1 { white-space: nowrap; font-size: min(92px, calc((100vw - 2 * var(--gut)) / 14.6)); } .hero-copy { grid-template-columns: minmax(0, 1fr); }      /* one line at every size */
 .hero-still { position: absolute; inset: 0; z-index: -1; display: block; overflow: hidden; cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .hero-still.drag { cursor: grabbing; } .hero-still:focus-visible { outline-offset: -3px; }
 .hero-still :is(img, canvas) { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; object-position: 62% 100%; pointer-events: none; }
