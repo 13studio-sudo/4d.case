@@ -255,7 +255,7 @@ json callTool(const std::string& name, const json& a) {
 }
 
 void writeLine(HANDLE out, const json& j) {
-    std::string s = j.dump() + "\n";
+    std::string s = j.dump(-1, ' ', false, json::error_handler_t::replace) + "\n";
     DWORD w = 0;
     WriteFile(out, s.data(), (DWORD)s.size(), &w, nullptr);
     FlushFileBuffers(out);
@@ -307,12 +307,13 @@ int runMcpServer() {
             if (line.find_first_not_of(" \t") == std::string::npos) continue;
             json m = json::parse(line, nullptr, false);
             if (m.is_discarded() || !m.is_object()) { writeLine(out, {{"jsonrpc", "2.0"}, {"id", nullptr}, {"error", {{"code", -32700}, {"message", "parse error"}}}}); continue; }
-            std::string method = m.value("method", "");
+            std::string method = m.contains("method") && m["method"].is_string() ? m["method"].get<std::string>() : std::string();
             bool hasId = m.contains("id");
             json id = hasId ? m["id"] : json();
             json p = m.value("params", json::object());
+            if (!p.is_object()) p = json::object();
             if (method == "initialize") {
-                if (p.contains("clientInfo")) client = p["clientInfo"].value("name", client) + " " + p["clientInfo"].value("version", "");
+                if (p.contains("clientInfo") && p["clientInfo"].is_object()) client = p["clientInfo"].value("name", client) + " " + p["clientInfo"].value("version", "");
                 heartbeat(true, calls);
                 writeLine(out, {{"jsonrpc", "2.0"}, {"id", id}, {"result", {{"protocolVersion", p.value("protocolVersion", "2024-11-05")},
                     {"capabilities", {{"tools", json::object()}}}, {"serverInfo", {{"name", "4dcase-hub"}, {"version", MONITOR_VERSION}}},
@@ -325,8 +326,9 @@ int runMcpServer() {
                 for (auto& t : mcpTools()) tl.push_back({{"name", t.name}, {"description", t.description}, {"inputSchema", schemaFor(t.name)}});
                 writeLine(out, {{"jsonrpc", "2.0"}, {"id", id}, {"result", {{"tools", tl}}}});
             } else if (method == "tools/call") {
-                std::string tn = p.value("name", "");
+                std::string tn = p.contains("name") && p["name"].is_string() ? p["name"].get<std::string>() : std::string();
                 json args = p.value("arguments", json::object());
+                if (!args.is_object()) args = json::object();      // some models send null for "no arguments"
                 auto t0 = std::chrono::steady_clock::now();
                 json result;
                 bool ok = true;
@@ -337,7 +339,7 @@ int runMcpServer() {
                     if (c4dui::control().mode == "manual") throw std::runtime_error("4D CASE HUB is set to manual control. The person can change it in SETTINGS > Control.");
                     if (!c4dui::control().mcp()) throw std::runtime_error("4D CASE HUB needs a work folder first. The person chooses Claude or an open source model and a folder in SETTINGS > Control.");
                     json r = callTool(tn, args);
-                    text = r.is_string() ? r.get<std::string>() : r.dump(2);
+                    text = r.is_string() ? r.get<std::string>() : r.dump(2, ' ', false, json::error_handler_t::replace);
                 } catch (std::exception& e) {
                     ok = false;
                     text = e.what();
@@ -345,12 +347,12 @@ int runMcpServer() {
                 double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
                 writeLine(out, {{"jsonrpc", "2.0"}, {"id", id}, {"result", {{"content", {{{"type", "text"}, {"text", text}}}}, {"isError", !ok}}}});
                 ++calls;
-                std::string argsS = args.dump();
+                std::string argsS = args.dump(-1, ' ', false, json::error_handler_t::replace);
                 if (argsS.size() > 300) argsS = argsS.substr(0, 300) + "...";
                 json rec = {{"time", now()}, {"client", client}, {"tool", tn}, {"args", argsS}, {"ok", ok}, {"ms", (int)ms}};
                 if (!ok) rec["error"] = text.substr(0, 300);
                 FILE* f = _wfopen(util::widen(callsFile).c_str(), L"ab");
-                if (f) { std::string s = rec.dump() + "\n"; fwrite(s.data(), 1, s.size(), f); fclose(f); }
+                if (f) { std::string s = rec.dump(-1, ' ', false, json::error_handler_t::replace) + "\n"; fwrite(s.data(), 1, s.size(), f); fclose(f); }
                 heartbeat(true, calls);
             } else if (method == "ping") {
                 writeLine(out, {{"jsonrpc", "2.0"}, {"id", id}, {"result", json::object()}});

@@ -6,7 +6,7 @@ Parametric 3D modeler by **13STUDIO** ([13studio.co](https://13studio.co)) - ske
 - **UI:** Dear ImGui (docking) — every panel drags, resizes, snaps/stitches, collapses; sharp corners everywhere
 - **Extensible:** Python add-ins, a local JSON-RPC command bus, and an MCP server so Claude can model and help develop
 
-4D CASE 0.2.3 · Windows 10 / 11 (64-bit) · Part of 4D CASE HYBRID X by 13STUDIO
+4D CASE 0.2.4 · Windows 10 / 11 (64-bit) · Part of 4D CASE HYBRID X by 13STUDIO
 
 ## Run
 

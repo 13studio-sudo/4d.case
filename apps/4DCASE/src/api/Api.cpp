@@ -92,6 +92,7 @@ static json featureResult(App& a, int fid) {
 }
 
 static json addF(App& a, const std::string& type, json p, const std::string& name = "") {
+    if (type.empty()) throw std::runtime_error("type: a kind of feature is needed, feature.types lists them");
     if (a.inSketch()) a.finishSketch(true);
     int fid = a.addFeature(type, name.empty() ? a.doc().uniqueName(type == "sketch" ? "Sketch" : std::string(1, (char)toupper(type[0])) + type.substr(1)) : name, p);
     return featureResult(a, fid);
@@ -103,7 +104,10 @@ static SketchData& liveSketch(App& a) {
     return a.sketch()->data;
 }
 
-static double num(const json& p, const char* k, double d) { return fval(p, k, d, ExprKind::Length); }
+static double num(const json& p, const char* k, double d) {
+    if (p.contains(k) && !p[k].is_null() && !p[k].is_number() && !p[k].is_string()) throw std::runtime_error(std::string(k) + ": a number or an expression in quotes is needed");
+    return fval(p, k, d, ExprKind::Length);
+}
 
 static std::vector<Entry>& table() {
     static std::vector<Entry> t;
@@ -170,6 +174,11 @@ static std::vector<Entry>& table() {
         std::string err; if (!a.doc().save(path, &err)) throw std::runtime_error(err); return json{{"path", path}}; });
     add("doc.list", "open tabs", {}, [](App& a, const json&) { json r = json::array(); for (size_t i = 0; i < a.tabs.size(); i++) r.push_back({{"index", i}, {"name", a.tabs[i]->doc->name}, {"active", (int)i == a.active}}); return r; });
     add("doc.activate", "switch tab {index}", {"index"}, [](App& a, const json& p) { int i = p.at("index"); if (i < 0 || i >= (int)a.tabs.size()) throw std::runtime_error("bad index"); a.active = i; return json("ok"); });
+    add("doc.close", "close a tab {index: of doc.list (the open one when left out), discard: true to close a design with unsaved changes}", {}, [](App& a, const json& p) {
+        const int i = jget(p, "index", a.active); if (i < 0 || i >= (int)a.tabs.size()) throw std::runtime_error("bad index");
+        const std::string name = a.tabs[i]->doc->name;
+        if (a.tabs[i]->doc->dirty && !jget(p, "discard", false)) throw std::runtime_error("'" + name + "' has unsaved changes: doc.save first, or discard: true");
+        a.closeTab(i, true); return json{{"closed", name}, {"tabs", a.tabs.size()}}; });
     add("undo", "undo (inside a sketch or form: its last edit)", {}, [](App& a, const json&) { a.undo(); return json("ok"); });
     add("redo", "redo", {}, [](App& a, const json&) { a.redo(); return json("ok"); });
 
@@ -268,7 +277,8 @@ static std::vector<Entry>& table() {
         a.sketchChanged(); return json{{"entity", e}}; });
     add("sketch.polygon", "regular polygon {x,y,d,n}", {"d", "n"}, [](App& a, const json& p) {
         SketchData& d = liveSketch(a); a.sketchCheckpoint();
-        int n = std::max(3, (int)fval(p, "n", 6, ExprKind::Scalar)); double r = num(p, "d", 20) / 2, cx = num(p, "x", 0), cy = num(p, "y", 0);
+        const double sides = fval(p, "n", 6, ExprKind::Scalar); if (!(sides >= 3 && sides <= 360)) throw std::runtime_error("n: a polygon has 3 to 360 sides");
+        int n = (int)sides; double r = num(p, "d", 20) / 2, cx = num(p, "x", 0), cy = num(p, "y", 0);
         std::vector<int> pts; for (int i = 0; i < n; i++) pts.push_back(d.addPt(cx + r * cos(2 * M_PI * i / n), cy + r * sin(2 * M_PI * i / n)));
         json es = json::array(); for (int i = 0; i < n; i++) es.push_back(d.addLine(pts[i], pts[(i + 1) % n]));
         a.sketchChanged(); return json{{"entities", es}}; });
@@ -416,7 +426,7 @@ static std::vector<Entry>& table() {
         int g = std::clamp(p.at("g").get<int>(), 0, 3); int ne = 0;
         json r = withCage(a, p, [&](FormCage& c) {
             std::vector<std::pair<int, int>> es; std::vector<int> fv;
-            if (p.contains("edges")) for (auto& e : p["edges"]) es.push_back(FormCage::E(e[0].get<int>(), e[1].get<int>()));
+            if (p.contains("edges")) for (auto& e : p["edges"]) es.push_back(FormCage::E(e.at(0).get<int>(), e.at(1).get<int>()));
             if (p.contains("faces")) {
                 std::map<std::pair<int, int>, int> cnt;
                 for (auto& fj : p["faces"]) { int fi = fj; if (fi < 0 || fi >= (int)c.f.size()) continue; auto& q = c.f[fi];
@@ -446,7 +456,7 @@ static std::vector<Entry>& table() {
         json r = withCage(a, p, [&](FormCage& c) {
             int v = p.at("vertex"); auto d = p.at("dir");
             w = c.tangentHandle(v);
-            ok = c.setTangent(v, d[0].get<double>(), d[1].get<double>(), d[2].get<double>(), jget(p, "length", 0.0));
+            ok = c.setTangent(v, d.at(0).get<double>(), d.at(1).get<double>(), d.at(2).get<double>(), jget(p, "length", 0.0));
         });
         if (!ok) throw std::runtime_error("not a border vertex with a cross edge");
         r["moved"] = w; return r; });
@@ -588,7 +598,7 @@ static std::vector<Entry>& table() {
             if (v.is_string()) { std::string h = v.get<std::string>(); if (!h.empty() && h[0] == '#') h = h.substr(1);
                 if (h.size() != 6) throw std::runtime_error("color: #rrggbb"); unsigned x = (unsigned)std::stoul(h, nullptr, 16);
                 return Col{((x >> 16) & 255) / 255.f, ((x >> 8) & 255) / 255.f, (x & 255) / 255.f, 1}; }
-            if (v.is_array() && v.size() >= 3) return Col{v[0].get<float>(), v[1].get<float>(), v[2].get<float>(), 1};
+            if (v.is_array() && v.size() >= 3) return Col{v.at(0).get<float>(), v.at(1).get<float>(), v.at(2).get<float>(), 1};
             return d; };
         std::string m = lower(jget(p, "mode", std::string(p.contains("bottom") ? "gradient" : p.contains("color") || p.contains("top") ? "solid" : "theme")));
         if (m == "theme" || m == "default") S().bgMode = 0;
@@ -670,7 +680,7 @@ static std::vector<Entry>& table() {
         Camera& c = a.tab().cam; c.animating = false;
         double shift = 0, freeW = 0; a.panelShift(shift, freeW);
         if (p.contains("box") && p["box"].is_array() && p["box"].size() == 6) {
-            auto& b = p["box"]; V3 lo(b[0].get<double>(), b[1].get<double>(), b[2].get<double>()), hi(b[3].get<double>(), b[4].get<double>(), b[5].get<double>());
+            auto& b = p["box"]; V3 lo(b.at(0).get<double>(), b.at(1).get<double>(), b.at(2).get<double>()), hi(b.at(3).get<double>(), b.at(4).get<double>(), b.at(5).get<double>());
             a.camLockTarget = (lo + hi) * 0.5;
             double r = std::max(1.0, (hi - lo).len() * 0.5), nd = r / std::sin(c.fovy / 2) * 1.05;
             if (freeW > 0 && c.vpH > 0 && freeW < c.vpH) nd *= c.vpH / freeW;
@@ -852,14 +862,30 @@ static json inWorkFolder(const std::string& method, json p) {
     return p;
 }
 
+// numbers of steps and copies that would keep the program busy for hours
+static void inBounds(const json& p) {
+    if (!p.is_object()) return;
+    static const std::vector<std::tuple<const char*, double, double>> most = {{"steps", 0, 100000}, {"frames", 1, 1000000}, {"count", 1, 20000}, {"levels", 0, 6}, {"iterations", 0, 1000}};
+    for (auto& [k, lo, hi] : most) if (p.contains(k) && p[k].is_number() && !(p[k].get<double>() >= lo && p[k].get<double>() <= hi)) throw std::runtime_error(strf("%s: a number from %.0f to %.0f", k, lo, hi));
+}
+
 json call(App& app, const std::string& method, const json& params) {
     for (auto& e : table()) if (e.info.name == method) {
         // "group": the bodies this call makes join that group (any modelling command)
         struct PG { App& a; ~PG() { a.pendingGroup.clear(); } } pg{app};
         if (params.is_object() && params.contains("group") && params["group"].is_string() && method.rfind("group.", 0) != 0 && method != "body.group")
             app.pendingGroup = app.groupPath(params["group"].get<std::string>());
-        try { return json{{"ok", true}, {"result", e.fn(app, inWorkFolder(method, params.is_null() ? json::object() : params))}}; }
-        catch (const std::exception& ex) { return json{{"ok", false}, {"error", ex.what()}}; }
+        try { inBounds(params); return json{{"ok", true}, {"result", e.fn(app, inWorkFolder(method, params.is_null() ? json::object() : params))}}; }
+        catch (const std::exception& ex) {
+            // "[json.exception.out_of_range.403] key 'path' not found" -> "'path' is missing"
+            std::string t = ex.what();
+            if (t.rfind("[json.exception.", 0) == 0) {
+                if (size_t k = t.find("] "); k != std::string::npos) t = t.substr(k + 2);
+                if (size_t b = t.find("' not found"); t.rfind("key '", 0) == 0 && b != std::string::npos) t = t.substr(4, b - 3) + " is missing";
+                t = method + ": " + t + " (help shows what a command takes)";
+            }
+            return json{{"ok", false}, {"error", t}};
+        }
         catch (const Standard_Failure& ex) { return json{{"ok", false}, {"error", std::string("OCCT: ") + ex.GetMessageString()}}; }
     }
     return json{{"ok", false}, {"error", "unknown method '" + method + "' (try: help)"}};
@@ -886,6 +912,7 @@ std::string runCommandLine(App& app, const std::string& raw) {
         cur += c;
     }
     if (!cur.empty()) tok.push_back(cur);
+    if (tok.empty()) return "";
     std::string method = tok[0];
     // aliases
     static const std::map<std::string, std::string> alias = {{"save", "doc.save"}, {"open", "doc.open"}, {"new", "doc.new"}, {"status", "app.status"},
@@ -913,7 +940,7 @@ std::string runCommandLine(App& app, const std::string& raw) {
         else if (posi < mi->positional.size()) params[mi->positional[posi++]] = parseValue(t);
     }
     json r = call(app, method, params);
-    std::string out = r.value("ok", false) ? r["result"].dump() : ("error: " + r.value("error", std::string("?")));
+    std::string out = r.value("ok", false) ? r["result"].dump(-1, ' ', false, json::error_handler_t::replace) : ("error: " + r.value("error", std::string("?")));
     if (out.size() > 4000) out = out.substr(0, 4000) + " ...";
     if (r.value("ok", false)) Log::info("%s", out.c_str()); else Log::warn("%s", out.c_str());
     return out;

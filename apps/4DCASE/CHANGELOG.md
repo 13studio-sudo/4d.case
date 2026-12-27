@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.2.4 (26 December 2026)
+
+A test sent wrong and missing values to every command. What it found is repaired:
+
+- A broken line, a missing value or a value of the wrong type no longer ends the program. The answer is an error that says what is wrong.
+- A fault deep inside the geometry kernel, or in the program itself, no longer ends it. The step is marked as failed and the design stays open.
+- Stitch: a body that is no longer in the design gives a message. Before, it ended the program.
+- Pictures (`view.render`) and joints: a list that is too short gives an error. Before, it ended the program.
+- Lengths over 100 km, polygons with more than 360 sides and patterns with more than 20000 copies are refused. Before, they could freeze the program.
+- Parts (`part`): new shape `nurbs`, a closed body from rows of control points. Edges can be chosen by `corner` (inner or outer), `ang` and `len`, and `soft` takes `corner` and `skip`.
+- Springs (`coil` in a part): sizes that ended in "coil failed" work now, and a spring is meshed faster.
+- New command `doc.close` closes a tab. A design with unsaved changes needs `discard: true`.
+- Claude session: commands that only read or measure no longer wait for the step tempo.
+- An unknown operation (`op`) is refused with the list of the four that exist.
+- Claude session: numbers typed while a shape is drawn in a sketch now reach the size fields. Before, the first one was lost.
+- Python client: it connects again by itself when the app was closed and started again, and a late answer is no longer taken for the answer to the next question.
+- Tutorial: all eight pictures are new and show the present windows. The texts name the present menus.
+- Guides: old version numbers and old menu names are gone.
+
 ## 0.2.3 (26 December 2026)
 
 - Same version number as the other apps. The changes of this version are in 4D CASE CFD.

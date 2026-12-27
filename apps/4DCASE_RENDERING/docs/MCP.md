@@ -7,7 +7,7 @@ viewport and render. Every change shows up live, is logged in LOG and can be und
 
 ## Connect
 
-Needs Python 3 (standard library only). In the app open **Settings (gear) > Integrations**: it shows the exact
+Needs Python 3 (standard library only). In the app open **SETTINGS (gear) > Control**: it shows the exact
 command / config with this folder's path and has Copy buttons. The orange dot next to the gear turns green
 when a client is connected.
 
@@ -40,7 +40,7 @@ get_scene, screenshot, set_studio, add_light, update_light, delete_light, set_en
 set_camera, set_image, list_materials, assign_material, edit_material, add_sticker, update_sticker, delete_sticker,
 set_reference, get_reference, grab_stickers, place_grabbed_stickers,
 save_studio, render_still,
-render_status, command (any API method; `help` lists them).
+render_status, render_cancel, command (any API method; `help` lists them).
 
 ## Python
 

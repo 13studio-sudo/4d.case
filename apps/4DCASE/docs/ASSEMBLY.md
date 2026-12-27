@@ -1,4 +1,4 @@
-# Assemblies, joints and motion studies (4D CASE 0.1.0)
+# Assemblies, joints and motion studies
 
 The model is built in its **zero pose** ("modelled pose"). An assembly definition says which bodies belong together, how these groups may move, what drives them
 and which motion studies exist. It is saved in the `.case` file. The model itself never moves: poses are display transforms, so every feature stays editable.

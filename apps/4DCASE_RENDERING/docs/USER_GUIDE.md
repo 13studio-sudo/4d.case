@@ -1,4 +1,4 @@
-# 4D CASE RENDERING — user guide (0.9)
+# 4D CASE RENDERING — user guide
 
 ## 1. The window
 Same layout as 4D CASE:

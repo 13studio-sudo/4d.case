@@ -14,7 +14,9 @@ struct ImportReport {
 bool importFoamCase(const std::string& dir, CaseModel& model, ImportReport& rep, std::string& err);
 
 // Load the geometry file of every part (after fromJson). Missing files become errors in err.
-bool loadPartMeshes(CaseModel& model, std::string& err);
+// caseDir: when the model file of a part is gone, the same file is looked for in and around this folder (a project that
+// was moved or copied as a whole); every part found that way gets its new path and a line in moved.
+bool loadPartMeshes(CaseModel& model, std::string& err, const std::string& caseDir = {}, std::vector<std::string>* moved = nullptr);
 
 // Add a geometry file as a new part, placed on the ground in front of the refinement zone if place==true.
 bool addGeometry(CaseModel& model, const std::string& path, float unitScale, bool place, std::string& err);

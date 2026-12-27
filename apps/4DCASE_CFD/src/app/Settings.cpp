@@ -30,11 +30,11 @@ void Settings::load() {
         c4dui::control().fromJson(j);
         if (j.contains("geoSurface") && j["geoSurface"].is_array() && j["geoSurface"].size() == 3) {
             geoSurfaceSet = true;
-            for (int i = 0; i < 3; ++i) geoSurface[i] = j["geoSurface"][i].get<float>();
+            for (int i = 0; i < 3; ++i) geoSurface[i] = j["geoSurface"].at(i).get<float>();
         }
         if (j.contains("geoLine") && j["geoLine"].is_array() && j["geoLine"].size() == 4) {
             geoLineSet = true;
-            for (int i = 0; i < 4; ++i) geoLine[i] = j["geoLine"][i].get<float>();
+            for (int i = 0; i < 4; ++i) geoLine[i] = j["geoLine"].at(i).get<float>();
         }
         recent.clear();
         for (auto& r : j.value("recent", json::array())) recent.push_back(r.get<std::string>());

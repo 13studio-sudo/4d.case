@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.4 (26 December 2026)
+
+- New command `render.cancel`, and the MCP tool `render_cancel`: stops a running render.
+- Size and samples of a render are checked before it starts.
+- A film whose pictures cannot be written, for example on a full disk, stops with an error. Before, pictures were missing without a word.
+- A broken line or a wrong value for `viewport.screenshot` no longer ends the program.
+- MCP on Windows: names with letters such as é or 漢 arrive unchanged.
+- Python client: it connects again by itself when the app was closed and started again, and a late answer is no longer taken for the answer to the next question.
+- Error messages say which value is missing. Old menu names in the guides are gone.
+
 ## 0.2.3 (26 December 2026)
 
 - Same version number as the other apps. The changes of this version are in 4D CASE CFD.

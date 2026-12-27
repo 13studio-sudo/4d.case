@@ -11,7 +11,8 @@ std::map<std::string, double>& Expr::params() { static std::map<std::string, dou
 
 namespace {
 struct Parser {
-    const std::string& s; size_t i = 0; ExprKind kind;
+    const std::string& s; size_t i = 0; ExprKind kind; int depth = 0;
+    struct Deep { int& d; Deep(int& x) : d(x) { if (++d > 200) { --d; throw std::runtime_error("too many brackets or signs"); } } ~Deep() { --d; } };      // each level uses the stack
     Parser(const std::string& str, ExprKind k) : s(str), kind(k) {}
     void ws() { while (i < s.size() && isspace((unsigned char)s[i])) ++i; }
     bool eat(char c) { ws(); if (i < s.size() && s[i] == c) { ++i; return true; } return false; }
@@ -27,8 +28,8 @@ struct Parser {
             else return v;
         }
     }
-    double power() { double b = unary(); if (eat('^')) return std::pow(b, power()); return b; }
-    double unary() { if (eat('-')) return -unary(); if (eat('+')) return unary(); return primary(); }
+    double power() { Deep k(depth); double b = unary(); if (eat('^')) return std::pow(b, power()); return b; }
+    double unary() { Deep k(depth); if (eat('-')) return -unary(); if (eat('+')) return unary(); return primary(); }
     // scale factor of a unit suffix in internal units; 0 when not a unit
     double unitScale(const std::string& u) {
         std::string l = lower(u);

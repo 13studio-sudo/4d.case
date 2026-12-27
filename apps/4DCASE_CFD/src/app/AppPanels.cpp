@@ -1143,6 +1143,19 @@ void App::drawImportDialog() {
     }
 }
 
+void App::drawOpenFault() {
+    if (openFault_.empty() || askQuit_ || showControl_) return;
+    ImGui::OpenPopup("CASE NOT OPENED");
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    if (ImGui::BeginPopupModal("CASE NOT OPENED", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        float fs = ImGui::GetFontSize();
+        ImGui::PushTextWrapPos(fs * 40); ImGui::TextUnformatted(openFault_.c_str()); ImGui::PopTextWrapPos();
+        ImGui::Spacing();
+        if (ImGui::Button("OK", ImVec2(fs * 7, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape)) { openFault_.clear(); ImGui::CloseCurrentPopup(); }
+        ImGui::EndPopup();
+    }
+}
+
 void App::drawQuitDialog() {
     if (!askQuit_) return;
     bool running = pipeline_ && pipeline_->running();
@@ -1161,10 +1174,51 @@ void App::drawQuitDialog() {
     }
 }
 
+// What a command takes: #lo:hi a number, %lo:hi a whole number, a|b one of these words, @ a result surface, * anything, a leading ? = may be left out.
+// Returns "" when the words fit, else what is wrong. Without this "u abc" would set the wind speed to 0.
+static std::string commandFault(const std::vector<std::string>& w) {
+    static const std::map<std::string, const char*> takes = {
+        {"u", "#0.01:1000"}, {"aref", "#0.000001:100000"}, {"iters", "%1:1000000"}, {"cores", "%1:4096"}, {"les", "on|off"}, {"levels", "%0:15 %0:15"}, {"boxlevel", "%0:15"},
+        {"ws", "setup|mesh|solve|results"}, {"lesdt", "#0.000000001:1"}, {"lesend", "#0.000001:1000"}, {"avgstart", "#0:1000"}, {"frames", "%1:100000"}, {"qiso", "#0.000001:1000000000000"},
+        {"lesmodel", "smagorinsky|wale|ddes"}, {"bench", "%1:3"}, {"zoom", "#0.1:100"}, {"cut", "x|y|z #-10000:10000"}, {"device", "cpu|gpu"}, {"fov", "#5:90"}, {"crease", "#0:180"},
+        {"grid", "on|off"}, {"handle", "on|off"}, {"film", "on|off"}, {"instant", "on|off"}, {"mesh", "on|off"}, {"status", "on|off"}, {"theme", "dark|light"}, {"display", "smooth|mesh|wire|wireframe|domain"},
+        {"streamwidth", "#0.1:50"}, {"streammode", "line|arrow"}, {"streamfocus", "#-10000:10000 #-10000:10000 #-10000:10000"}, {"sweepat", "%0:1000000"},
+        {"sweep", "#-10000:10000 #-10000:10000 #-10000:10000 #-10000:10000 #-10000:10000 %1:2000 %1:100000"},
+        {"camera", "#-100000:100000 #-100000:100000 #0.0001:1000000 #-100000:100000 #-100000:100000 #-100000:100000 ?0|1"},
+        {"surfacecolor", "#0:1 #0:1 #0:1"}, {"linecolor", "#0:1 #0:1 #0:1 ?#0:1"}, {"replay", "%0:100000000"}, {"show", "@ on|off"}, {"field", "@ *"}, {"cmap", "@ %0:1000"}, {"opacity", "@ #0:1"}, {"range", "@ * *"}};
+    auto it = takes.find(w[0]);
+    if (it == takes.end()) return "";
+    const auto spec = util::split(it->second, ' ');
+    size_t need = 0; for (auto& s : spec) need += s[0] != '?';
+    std::string form = w[0]; for (auto& s : spec) { const std::string b = s[0] == '?' ? s.substr(1) : s; form += b[0] == '#' ? " <number>" : b[0] == '%' ? " <whole number>" : b == "@" ? " <surface>" : b == "*" ? " <value>" : " " + b; if (s[0] == '?') form += " (optional)"; }
+    if (w.size() - 1 < need || w.size() - 1 > spec.size()) return "Not done. Write: " + form;
+    auto number = [](const std::string& t, double& v) { char* e = nullptr; v = strtod(t.c_str(), &e); return e != t.c_str() && !*e && std::isfinite(v); };
+    for (size_t i = 0; i + 1 < w.size(); ++i) {
+        const std::string s = spec[i][0] == '?' ? spec[i].substr(1) : spec[i], &t = w[i + 1];
+        if (s == "*") continue;
+        if (s == "@") { if (t != "vehicle" && t != "planeX" && t != "planeY" && t != "planeZ" && t != "isoQ") return "Not done: no surface '" + t + "'. There are vehicle, planeX, planeY, planeZ, isoQ."; continue; }
+        if (s[0] == '#' || s[0] == '%') {
+            const size_t k = s.find(':'); const double lo = atof(s.substr(1, k - 1).c_str()), hi = atof(s.substr(k + 1).c_str()); double v = 0;
+            if (!number(t, v) || (s[0] == '%' && v != std::floor(v)) || v < lo || v > hi) return "Not done: '" + t + "' is not " + (s[0] == '%' ? "a whole number" : "a number") + " from " + s.substr(1, k - 1) + " to " + s.substr(k + 1) + ". Write: " + form;
+            continue;
+        }
+        const auto one = util::split(s, '|');
+        if (std::find(one.begin(), one.end(), t) == one.end()) return "Not done: '" + t + "' is not one of " + s + ". Write: " + form;
+    }
+    double a = 0, b = 0;
+    if (w[0] == "levels" && atoi(w[1].c_str()) > atoi(w[2].c_str())) return "Not done: the first level must not be higher than the second.";
+    if (w[0] == "range" && w[2] != "auto" && (!number(w[2], a) || !number(w[3], b) || a >= b)) return "Not done: write range <surface> <low> <high>, or range <surface> auto 0.";
+    return "";
+}
+
 void App::execCommand(const std::string& line) {
     std::string c = util::trim(line);
     log("> " + c);
-    auto w = util::split(c, ' ');
+    std::vector<std::string> w;
+    for (auto& t : util::split(c, ' ')) if (!t.empty()) w.push_back(t);      // two spaces are one
+    commandFault_.clear();
+    if (w.empty()) return;
+    if (const std::string f = commandFault(w); !f.empty()) { commandFault_ = f; log(f, 1); return; }
     if (c == "help") log("Commands: run, stop, resume, fit, area, sample, new, import, u <m/s>, aref <m2>, quick, paper, les on|off, iters <n>, cores <n>, levels <min> <max>, boxlevel <n>, folder, paraview, ws setup|mesh|solve|results, stream, sweep x z0 z1 y0 y1 count n, sweepat k, streamrange lo hi, camera yaw pitch dist tx ty tz [ortho], film on|off, diagclose, startclose, uiscale s, theme dark|light, settings [page|off], undo, redo, panel results|setup|mesh, display smooth|mesh|wire|domain, mesh on|off, surfacecolor r g b, linecolor r g b [a], colors default, background default | r g b | #rrggbb [#rrggbb], palette, results <dir>, lesmodel smagorinsky|wale|ddes, lesdt s, lesend s, frames n, qiso q, lesrun [new case dir], casedir <dir>, instant on|off, handle on|off, fov deg, grid on|off, crease deg, about [off], field <surface> Cp||U||Ux|p|Q|Wx, cmap <surface> n, range <surface> lo hi|auto 0, opacity <surface> a, time t");
     else if (c == "run") { preflightInteractive_ = false; runCase(0); preflightInteractive_ = true; }
     else if (c == "stop") stopRun();
@@ -1216,7 +1270,11 @@ void App::execCommand(const std::string& line) {
         const std::pair<const char*, bool*> closed[] = {{"RESIDUALS", &showResiduals_}, {"FORCE COEFFICIENTS", &showCoeffs_}, {"OPENFOAM LOG", &showLog_},
             {"RUN PROCESS", &showRun_}, {"TIME STEPS", &showTime_}, {"MESH QUALITY", &showMeshPanel_}, {"STATUS & COMMAND", &showStatus_},
             {"MCP", &showMcp_}, {"STREAMLINES", &showStream_}, {"PARALLEL COMPUTING", &showParallel_}};
-        for (auto& p : closed) if (util::lower(focusPanel_) == util::lower(p.first)) { focusPanel_ = p.first; *p.second = true; }   // "film on" or the person closed it
+        bool known = focusPanel_ == "RESULTS" || focusPanel_ == "CASE SETUP" || util::lower(focusPanel_) == "results" || util::lower(focusPanel_) == "case setup";
+        if (known) focusPanel_ = util::lower(focusPanel_) == "results" ? "RESULTS" : "CASE SETUP";
+        if (util::lower(focusPanel_) == "browser") { focusPanel_ = "BROWSER"; known = true; }
+        for (auto& p : closed) if (util::lower(focusPanel_) == util::lower(p.first)) { focusPanel_ = p.first; *p.second = true; known = true; }   // "film on" or the person closed it
+        if (!known) { commandFault_ = "Not done: no panel '" + n + "'. There are results, setup, BROWSER"; for (auto& p : closed) commandFault_ += std::string(", ") + p.first; log(commandFault_, 1); focusPanel_.clear(); focusFrames_ = 0; }
     }
     else if (c == "diag") { showDiag_ = true; diagRanAt_ = 0; }
     else if (c == "parallel") { showParallel_ = true; }
@@ -1265,7 +1323,7 @@ void App::execCommand(const std::string& line) {
         cameraSet_ = true;   // a start-up --cmd camera is kept: the first viewport frame does not fit over it
     }
     else if (c == "diagclose") { showDiag_ = false; }
-    else if (c == "startclose") { showStart_ = false; }
+    else if (c == "startclose") { showStart_ = false; openFault_.clear(); }
     else if (w.size() == 2 && w[0] == "status") { showStatus_ = w[1] != "off"; }   // the STATUS & COMMAND box
     else if (w.size() == 2 && w[0] == "uiscale") {   // uiscale 1.5: at once, kept in the settings
         float v = (float)atof(w[1].c_str());
@@ -1339,7 +1397,7 @@ void App::execCommand(const std::string& line) {
     else if (w.size() == 2 && w[0] == "les") { model_.solver.runLes = w[1] == "on"; markDirty(); }
     else if (w.size() == 3 && w[0] == "levels") { for (auto& p : model_.parts) { p.levelMin = atoi(w[1].c_str()); p.levelMax = atoi(w[2].c_str()); } if (model_.sourceCase.empty() || model_.tier != Tier::Original) model_.tier = Tier::Custom; markDirty(); }
     else if (w.size() == 2 && w[0] == "boxlevel") { for (auto& b : model_.boxes) b.level = atoi(w[1].c_str()); if (model_.sourceCase.empty() || model_.tier != Tier::Original) model_.tier = Tier::Custom; markDirty(); }
-    else if (!c.empty()) log("Unknown command. Type help.", 1);
+    else { commandFault_ = "Unknown command. Type help."; log(commandFault_, 1); }
 }
 // ================================================================ OPENFOAM LOG: the solver output, line by line
 void App::drawLogPanel() {

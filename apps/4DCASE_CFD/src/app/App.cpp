@@ -132,7 +132,14 @@ bool App::openFoamCaseDir(const std::string& dir, BenchId bench) {
 bool App::openCaseFile(const std::string& path) {
     CaseModel m;
     std::string err;
-    if (!m.fromJson(util::readText(path), err) || !loadPartMeshes(m, err)) { log("Open failed: " + err, 2); return false; }
+    std::vector<std::string> moved;
+    if (!util::fileExists(path)) err = "the file does not exist";
+    if (!err.empty() || !m.fromJson(util::readText(path), err) || !loadPartMeshes(m, err, util::parent(path), &moved)) {
+        log("Open failed: " + path + ": " + err, 2);
+        if (shotPath.empty() && stressFrames <= 0) { openFault_ = path + "\n\n" + (char)std::toupper((unsigned char)err[0]) + err.substr(1); showStart_ = false; }
+        return false;
+    }
+    for (auto& s : moved) log(s, 1);
     m.filePath = path;
     model_ = std::move(m);
     undoClear();
@@ -142,6 +149,10 @@ bool App::openCaseFile(const std::string& path) {
     // a run folder next to it?
     std::string rd = util::readText(path + ".run");
     runDir_ = util::trim(rd);
+    if (!runDir_.empty() && !util::dirExists(runDir_)) {      // moved together with the case
+        std::string beside = util::join(util::parent(path), util::filename(runDir_));
+        if (util::dirExists(beside)) runDir_ = beside;
+    }
     results_ = CaseResults();
     if (!runDir_.empty() && util::dirExists(runDir_)) openResultsDir(runDir_);
     log("Opened " + path);
@@ -789,6 +800,7 @@ void App::frame() {
     drawImportDialog();
     drawAboutWindow();
     drawControlWindow();
+    drawOpenFault();
     drawQuitDialog();
     drawNewCaseDialog();
     c4dui::searchPopup(&searchOpen_, tools_);

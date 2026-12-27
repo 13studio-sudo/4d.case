@@ -41,8 +41,12 @@ static void client(SOCKET c) {
             json req, resp = {{"jsonrpc", "2.0"}};
             try { req = json::parse(line); }
             catch (...) { resp["id"] = nullptr; resp["error"] = {{"code", -32700}, {"message", "parse error"}}; std::string s = resp.dump() + "\n"; send(c, s.data(), (int)s.size(), 0); continue; }
+            if (!req.is_object() || !req.contains("method") || !req["method"].is_string()) {      // a wrong line gets an answer; an exception in this thread would end the program
+                resp["id"] = nullptr; resp["error"] = {{"code", -32600}, {"message", "no request: an object with a text \"method\" is needed"}};
+                std::string s = resp.dump() + "\n"; send(c, s.data(), (int)s.size(), 0); continue;
+            }
             resp["id"] = req.value("id", json());
-            std::string method = req.value("method", std::string());
+            std::string method = req["method"];
             json params = req.value("params", json::object());
             auto prom = std::make_shared<std::promise<json>>();
             auto fut = prom->get_future();
@@ -55,7 +59,7 @@ static void client(SOCKET c) {
             s_inflight--;
             if (r.value("ok", false)) resp["result"] = r["result"];
             else resp["error"] = {{"code", -32000}, {"message", r.value("error", std::string("error"))}};
-            std::string s = resp.dump() + "\n";
+            std::string s = resp.dump(-1, ' ', false, json::error_handler_t::replace) + "\n";      // text that is not UTF-8 may not end the program
             send(c, s.data(), (int)s.size(), 0);
         }
     }
@@ -71,7 +75,7 @@ bool startServer(int port) {
     if (s_listen == INVALID_SOCKET) return false;
     sockaddr_in a{}; a.sin_family = AF_INET; a.sin_port = htons((u_short)port); a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     BOOL excl = TRUE; setsockopt(s_listen, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, (const char*)&excl, sizeof excl);
-    if (bind(s_listen, (sockaddr*)&a, sizeof a) || listen(s_listen, 8)) {
+    if (bind(s_listen, (sockaddr*)&a, sizeof a) || listen(s_listen, SOMAXCONN)) {
         Log::warn("API server: port %d busy (another 4D CASE running?) — add-ins/MCP disabled for this instance", port);
         closesocket(s_listen); s_listen = INVALID_SOCKET; return false;
     }
@@ -79,7 +83,7 @@ bool startServer(int port) {
     s_accept = std::thread([] {
         while (s_run) {
             SOCKET c = accept(s_listen, nullptr, nullptr);
-            if (c == INVALID_SOCKET) break;
+            if (c == INVALID_SOCKET) { if (!s_run) break; std::this_thread::sleep_for(std::chrono::milliseconds(50)); continue; }      // one caller that gave up may not end the server
             std::thread(client, c).detach();
         }
     });

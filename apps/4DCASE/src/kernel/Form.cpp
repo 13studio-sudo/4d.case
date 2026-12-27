@@ -784,9 +784,13 @@ void FormCage::fromJson(const json& j) {
     crease.clear(); creaseW.clear();
     // [a, b] a sharp crease; [a, b, w] a semi-sharp one of weight w (w >= 8 counts as sharp)
     if (j.contains("crease")) for (auto& e : j["crease"]) {
-        if (e.size() >= 3 && e[2].get<double>() < 8) { if (e[2].get<double>() > 0) creaseW[E(e[0], e[1])] = e[2].get<double>(); }
-        else crease.insert(E(e[0], e[1]));
+        if (e.size() >= 3 && e.at(2).get<double>() < 8) { if (e.at(2).get<double>() > 0) creaseW[E(e.at(0), e.at(1))] = e.at(2).get<double>(); }
+        else crease.insert(E(e.at(0), e.at(1)));
     }
+    const int np = (int)(v.size() / 3);
+    for (auto& face : f) for (int i : face) if (i < 0 || i >= np) throw std::runtime_error("form: a face names point " + std::to_string(i) + ", the cage has " + std::to_string(np) + " points");
+    for (auto it = crease.begin(); it != crease.end();) if (it->first < 0 || it->second < 0 || it->first >= np || it->second >= np) it = crease.erase(it); else ++it;
+    for (auto it = creaseW.begin(); it != creaseW.end();) if (it->first.first < 0 || it->first.second < 0 || it->first.first >= np || it->first.second >= np) it = creaseW.erase(it); else ++it;
     symmetry = jget(j, "sym", 0); symOff = jget(j, "symOff", 0.0); circular = jget(j, "circ", 0);
 }
 

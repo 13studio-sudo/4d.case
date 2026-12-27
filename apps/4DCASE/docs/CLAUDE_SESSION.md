@@ -6,8 +6,8 @@ whole session.
 
 ## The designer's side
 
-1. Run 4D CASE in **MCP mode**: choose Start with MCP, or click Enable MCP in an offline session. A Claude session is not
-   available offline.
+1. Choose **Use Claude MCP** and a work folder in the start window, or later in SETTINGS > Control (Enable MCP in the AGENT
+   panel opens it). A Claude session is not available with fully manual control.
 2. Open the AGENT panel and click **Connect Claude**. Screen recording starts, and Claude watches the chat. The chat shows
    CLAUDE WATCHING and REC.
 3. Paste the reference image with Ctrl+V, or click **Image**, or drop the file onto the panel. Then type what you want,
@@ -25,7 +25,7 @@ whole session.
      not. Press P to let Claude go on.
    - Keys only count while 4D CASE is the active window. Typing elsewhere is never taken.
 6. When the build is finished, Claude gives the cursor back. Click **End Claude session**. The video is saved to
-   `Documents\4D CASE\videos\claude_<time>.mp4`. Next to it you get `.chat.json` (the conversation) and `.drive.json` (when each batch
+   `videos\claude_<time>.mp4` in the work folder. Next to it you get `.chat.json` (the conversation) and `.drive.json` (when each batch
    ran, on the video clock). The video is recorded one file per plan task in `claude_<time>_chapters\` and joined at the end;
    `.chapters.txt` lists the chapter times (paste into a YouTube description). To drop a chapter, delete it in `.chapters.json`
    and drag that file onto `tools\video\Join chapters.bat`.
@@ -83,8 +83,8 @@ Settings > General > AGENT > CLAUDE SESSION has these options:
 
 ### Bridge folder
 
-The bridge folder is `Documents\4D CASE\bridge`, or the folder set in Settings. It is the same wherever 4D CASE runs
-from. Use it when Claude reaches the PC's files. The first time, Claude asks you to allow access to `Documents\4D CASE`.
+The bridge folder is `bridge` in the work folder, or the folder set in SETTINGS. Use it when Claude reaches the PC's files.
+The first time, Claude asks you to allow access to the work folder.
 
 | path | content |
 |---|---|

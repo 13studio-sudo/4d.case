@@ -1,5 +1,4 @@
 {
-  "version": "0.0.10",
   "pages": [
     {
       "title": "Welcome to 4D CASE",
@@ -80,8 +79,8 @@
       "text": "AGENT: Chat with the design agent (paste a picture with Ctrl+V, answer its questions, watch it build) and Log (every action + the command line).",
       "tips": [
         "Type commands such as sketch XY, rect 60 40, finish, extrude 20, fillet 3 (help lists them all).",
-        "MCP session: Claude + MCP opens Claude Code connected to 4D CASE, ?question asks Claude, Loop... runs improvement rounds.",
-        "Offline session: all modeling works; the API server, MCP, Claude and loop stay off. Enable MCP in AGENT turns them on any time.",
+        "With MCP: Claude + MCP opens Claude Code connected to 4D CASE, ?question asks the agent, Loop... runs improvement rounds. The apps then write only in the work folder.",
+        "Fully manual control: all modeling works; the API server, MCP and the agent stay off. Enable MCP in AGENT, or SETTINGS > Control, turns them on any time.",
         "File > Tutorial shows these pages again."
       ]
     }

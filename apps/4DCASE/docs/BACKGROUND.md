@@ -12,7 +12,7 @@ or `4DCASE.exe --background=1700x1100`. The Python helper `c4d_bg.py` (folder `b
 |---|---|---|
 | Window, taskbar, focus | yes | never |
 | Claude's cursor and keys (`drive.*`) | the PC's real mouse and keyboard | inside the program only; actions, `shot` and results are the same |
-| `drive.start` files | Documents\4D CASE\bridge | `bridge` in the settings folder |
+| `drive.start` files | `bridge` in the work folder | `bridge` in the settings folder |
 | Screen recording | yes | no: `ui.film` and `view.film` draw films without the screen |
 | File dialogs | yes | no: use `doc.open`, `doc.save`, `import`, `export` with a path |
 | Browser, folders, PowerShell, crash message | open | stay closed; the log and temp/error tell |

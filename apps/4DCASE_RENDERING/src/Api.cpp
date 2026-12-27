@@ -41,9 +41,9 @@ struct App::ApiState {
     std::string lastCommand;
 };
 
-static std::string rpcResult(const json& id, const json& result) { return json{{"jsonrpc", "2.0"}, {"id", id}, {"result", result}}.dump() + "\n"; }
+static std::string rpcResult(const json& id, const json& result) { return json{{"jsonrpc", "2.0"}, {"id", id}, {"result", result}}.dump(-1, ' ', false, json::error_handler_t::replace) + "\n"; }
 static std::string rpcError(const json& id, int code, const std::string& msg) {
-    return json{{"jsonrpc", "2.0"}, {"id", id}, {"error", {{"code", code}, {"message", msg}}}}.dump() + "\n";
+    return json{{"jsonrpc", "2.0"}, {"id", id}, {"error", {{"code", code}, {"message", msg}}}}.dump(-1, ' ', false, json::error_handler_t::replace) + "\n";
 }
 
 int App::apiClients() const { return api_ ? api_->clients.load() : 0; }
@@ -58,7 +58,7 @@ void App::startApi() {
     inet_pton(AF_INET, "127.0.0.1", &a.sin_addr);
     BOOL excl = TRUE;
     setsockopt(st->listener, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, (const char*)&excl, sizeof excl);
-    if (bind(st->listener, (sockaddr*)&a, sizeof a) != 0 || listen(st->listener, 4) != 0) {
+    if (bind(st->listener, (sockaddr*)&a, sizeof a) != 0 || listen(st->listener, SOMAXCONN) != 0) {
         log("API: port " + std::to_string(ui.mcpPort) + " is busy (another 4D CASE RENDERING running?). MCP is off.", 1);
         closesocket(st->listener);
         return;
@@ -287,7 +287,7 @@ void App::pumpApi() {
             }
             w = nw; h = nh;
         }
-        stbi_write_png(path.c_str(), w, h, 4, out.data(), w * 4);
+        if (!stbi_write_png(path.c_str(), w, h, 4, out.data(), w * 4)) throw std::runtime_error("could not write " + path);
         return json{{"path", path}, {"width", w}, {"height", h}, {"samples", t.spp}, {"denoised", t.hasDenoised}};
     };
 
@@ -636,7 +636,7 @@ void App::pumpApi() {
         if (p.contains("depth")) d.depth = p["depth"];
         if (p.contains("slide")) {   // [du, dv] metres along the sticker's right / up, then back onto the surface
             glm::vec3 u, v, n; d.axes(u, v, n);
-            glm::vec3 q = d.pos + u * p["slide"][0].get<float>() + v * p["slide"][1].get<float>();
+            glm::vec3 q = d.pos + u * p["slide"].at(0).get<float>() + v * p["slide"].at(1).get<float>();
             PickResult r;
             if (snap(q, n, r) && (d.part < 0 || r.id == d.part)) { d.pos = r.modelPos; d.normal = glm::normalize(r.modelNormal); }
             else d.pos = q;
@@ -820,10 +820,14 @@ void App::pumpApi() {
     def("viewport.screenshot", "{samples (wait until this many, default 64), path?} PNG of the viewport (max 1600 px wide)", [&](const json&) -> json {
         throw std::runtime_error("deferred");
     });
+    auto pictureSize = [](int w, int h, int samples) {
+        if (w < 16 || h < 16 || w > 16384 || h > 16384 || (double)w * h > 134e6) throw std::runtime_error("width and height: 16 to 16384 pixels, 134 megapixels at most");
+        if (samples < 1 || samples > 1000000) throw std::runtime_error("samples: 1 to 1000000");
+    };
     def("render.still", "{path, width, height, samples, format: png|jpg|hdr} starts a hi-res render (render.status to follow)", [&](const json& p) {
         if (importRunning) throw std::runtime_error("a model import is still running (app.status: importing). Start the picture when it is in the scene.");
         StillSettings st = still;
-        st.width = p.value("width", 1920); st.height = p.value("height", 1080); st.samples = p.value("samples", 256);
+        st.width = p.value("width", 1920); st.height = p.value("height", 1080); st.samples = p.value("samples", 256); pictureSize(st.width, st.height, st.samples);
         std::string f = lower(p.value("format", std::string("png")));
         st.format = f == "jpg" || f == "jpeg" ? 1 : f == "hdr" ? 2 : 0;
         st.outPath = c4dfolder::target(p.value("path", u8str(u8path(renderFolder()) / ("api_" + timestamp()))));
@@ -837,9 +841,15 @@ void App::pumpApi() {
                     {"cycles_running", blender.running()}, {"cycles_progress", blender.progress()}, {"cycles_status", blender.status()},
                     {"cycles_output", blender.output()}, {"cycles_ok", blender.succeeded()}};
     });
+    def("render.cancel", "stop the running render (real-time engine or Blender Cycles); its picture is not kept", [&](const json&) {
+        const bool a = job.running(), b = blender.running();
+        if (a) job.cancel(scene);
+        if (b) blender.cancel();
+        return json{{"stopped", a || b}};
+    });
     def("render.cycles", "{path, width, height, samples} final render in Blender Cycles (render.status to follow)", [&](const json& p) {
         BlenderSettings b = blenderSet;
-        b.width = p.value("width", 1920); b.height = p.value("height", 1080); b.samples = p.value("samples", 256);
+        b.width = p.value("width", 1920); b.height = p.value("height", 1080); b.samples = p.value("samples", 256); pictureSize(b.width, b.height, b.samples);
         b.outPath = c4dfolder::target(p.value("path", u8str(u8path(renderFolder()) / ("cycles_" + timestamp() + ".png"))));
         std::string err;
         if (!blender.start(scene, b, rootDir, err)) throw std::runtime_error(err);
@@ -872,8 +882,10 @@ void App::pumpApi() {
     for (auto& r : work) {
         api_->lastCommand = r.method;
         if (r.method == "viewport.screenshot") {
-            int want = r.params.value("samples", 64);
-            api_->deferred.push_back({r, glfwGetTime() + r.params.value("timeout", 40.0), want, r.params.value("path", std::string())});
+            try {
+                const int want = std::clamp(r.params.value("samples", 64), 1, 100000);
+                api_->deferred.push_back({r, glfwGetTime() + std::clamp(r.params.value("timeout", 40.0), 0.0, 600.0), want, r.params.value("path", std::string())});
+            } catch (std::exception& e) { r.reply->set_value(rpcError(r.id, -32602, e.what())); continue; }
             vpFull.reset();   // fresh image from the current state
             ++generation; nextDenoiseAt = 8;
             continue;
@@ -916,8 +928,15 @@ void App::pumpApi() {
             if (r.method != "app.status" && r.method != "help" && r.method.find(".get") == std::string::npos && r.method.find(".list") == std::string::npos)
                 log("Claude / API: " + r.method);
         } catch (std::exception& e) {
-            r.reply->set_value(rpcError(r.id, -32001, e.what()));
-            record(false, e.what());
+            // "[json.exception.out_of_range.403] key 'path' not found" -> "'path' is missing (help shows what a command takes)"
+            std::string t = e.what();
+            if (t.rfind("[json.exception.", 0) == 0) {
+                if (size_t k = t.find("] "); k != std::string::npos) t = t.substr(k + 2);
+                if (size_t a = t.find("key '"), b = t.find("' not found"); a == 0 && b != std::string::npos) t = t.substr(4, b - 3) + " is missing";
+                t = r.method + ": " + t + " (help shows what a command takes)";
+            }
+            r.reply->set_value(rpcError(r.id, -32001, t));
+            record(false, t);
         }
     }
     // screenshots wait for enough samples (and the denoiser when it is on)

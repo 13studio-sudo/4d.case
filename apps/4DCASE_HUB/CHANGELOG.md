@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.4 (26 December 2026)
+
+- MCP: a broken line, a value of the wrong type or a name with broken letters no longer ends the server. The answer is an error.
+
 ## 0.2.3 (26 December 2026)
 
 - Same version number as the other apps. The changes of this version are in 4D CASE CFD.

@@ -95,6 +95,7 @@ public:
     Workspace startWs = Workspace::Setup;
     void log(const std::string& s, int level = 0);
     void execCommand(const std::string& line);
+    std::string commandFault_;                    // why the last command was not done, "" when it was
     bool busy() const { return (pipeline_ && pipeline_->running()) || surfLoading_ || !pendingSurfaceTime_.empty() || resampling_ || streaming_ || diagTesting_ || domainJobOn_ || !uiSteps_.empty(); }
     std::vector<std::string> startCommands;
     void runStartCommands() { for (auto& c : startCommands) execCommand(c); }
@@ -328,6 +329,8 @@ private:
     void drawImportDialog();
     void drawAboutWindow();
     void drawQuitDialog();
+    void drawOpenFault();
+    std::string openFault_;          // why the last case file could not be opened, shown until OK
     void drawSetupSections();
     void propsPart(Part& p, int index);
     void propsBox(RefBox& b, int index);

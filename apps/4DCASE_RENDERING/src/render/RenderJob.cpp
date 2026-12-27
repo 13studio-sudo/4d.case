@@ -171,7 +171,7 @@ bool RenderJob::finishImage(PathTracer& pt, Denoiser& dn, Scene& scene, std::str
         if (video_.pngSequence) {
             char nm[64]; snprintf(nm, sizeof nm, "%05d.png", frame_);
             fs::path p = u8path(video_.outDir) / u8path(video_.baseName + "_frames") / nm;
-            stbi_write_png(u8str(p).c_str(), w, h, 4, px.data(), w * 4);
+            if (!stbi_write_png(u8str(p).c_str(), w, h, 4, px.data(), w * 4)) { error_ = "Could not write " + u8str(p) + " (is the disk full?)"; return false; }
         }
         if (mp4_.isOpen() && !mp4_.addFrame(px.data(), err)) { error_ = err; return false; }
         return true;

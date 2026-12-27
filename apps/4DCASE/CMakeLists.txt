@@ -3,6 +3,11 @@ cmake_minimum_required(VERSION 3.16)
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" C4D_VERSION)
 string(STRIP "${C4D_VERSION}" C4D_VERSION)
 project(4DCASE VERSION ${C4D_VERSION} LANGUAGES C CXX)
+add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include \"${CMAKE_CURRENT_SOURCE_DIR}/src/core/JsonCheck.h\">")   # a failed check of nlohmann/json throws instead of ending the program
+
+if(WIN32 AND CMAKE_CXX_COMPILER_ID MATCHES "GNU")
+  add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-fnon-call-exceptions>)   # a wrong memory access in our own code can be caught like one in the kernel (src/core/Crash.cpp)
+endif()
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

@@ -714,7 +714,11 @@ static void runOps(App& app, Batch& b, std::string& err) {
             if (o.kind == OKey) {
                 in::key(o.a, o.b != 0);
                 if (o.b) s_heldKeys.push_back(o.a); else s_heldKeys.erase(std::remove(s_heldKeys.begin(), s_heldKeys.end(), o.a), s_heldKeys.end());
-            } else in::unicode((unsigned)o.a);
+            } else {
+                // no text field has the keyboard: a number goes in as key presses, which the size fields of a sketch wait for
+                int vk = ImGui::GetIO().WantTextInput ? 0 : o.a >= '0' && o.a <= '9' ? o.a : o.a == '.' ? 0xBE : o.a == '-' ? 0xBD : 0;   // VK_OEM_PERIOD, VK_OEM_MINUS
+                if (vk) { in::key(vk, true); in::key(vk, false); } else in::unicode((unsigned)o.a);
+            }
         } else if (o.kind == OWheel) in::wheel(o.a);
         s_pressed = true; s_opFrame = s_frame;
         s_opi++;

@@ -216,8 +216,8 @@ void SketchData::fromJson(const json& j) {
     next = jget(j, "next", 1);
     originPt = jget(j, "origin", -1);
     axisX = axisY = -1;
-    if (j.contains("axes") && j["axes"].is_array() && j["axes"].size() == 2) { axisX = j["axes"][0].get<int>(); axisY = j["axes"][1].get<int>(); }
-    if (j.contains("pts")) for (auto& p : j["pts"]) { SkPt q; q.id = p[0]; q.x = p[1]; q.y = p[2]; q.fixed = p.size() > 3 ? p[3].get<bool>() : false; pts.push_back(q); }
+    if (j.contains("axes") && j["axes"].is_array() && j["axes"].size() == 2) { axisX = j["axes"].at(0).get<int>(); axisY = j["axes"].at(1).get<int>(); }
+    if (j.contains("pts")) for (auto& p : j["pts"]) { SkPt q; q.id = p[0]; q.x = p[1]; q.y = p[2]; q.fixed = p.size() > 3 ? p.at(3).get<bool>() : false; pts.push_back(q); }
     if (j.contains("ents")) for (auto& o : j["ents"]) {
         SkEnt e; e.id = o["id"]; e.t = (SkT)o["t"].get<int>(); e.p = o["p"].get<std::vector<int>>();
         e.r = jget(o, "r", 0.0); e.r2 = jget(o, "r2", 0.0); e.rho = jget(o, "rho", 0.5);

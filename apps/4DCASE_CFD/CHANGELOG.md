@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.4 (26 December 2026)
+
+- A case that was moved or copied together with its folder opens: the model file is looked for beside the case and in the folders around it. The log says where it was found.
+- A case that cannot be opened shows a window with the reason and the missing file. Before, only the log said so.
+- Commands check their values: `u abc` is refused with the range that is allowed. Before, it set the wind speed to 0.
+- The answer to a command now says if it was carried out.
+- A broken line or a value of the wrong type no longer ends the program or its MCP server.
+
 ## 0.2.3 (26 December 2026)
 
 - A run with a transient part: the RESULTS view now follows it. The time steps are listed in the order they were calculated, first the iterations of the steady part, then the seconds. Before, every new step sent the view back to the last iteration.

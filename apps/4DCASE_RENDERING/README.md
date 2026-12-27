@@ -2,7 +2,7 @@
 
 **A photographic studio for vehicle designers: light the vehicle, dress it in real materials and render it, path traced in real time.**
 
-4D CASE RENDERING 0.2.3 · Windows 10 / 11 (64-bit) · Part of 4D CASE HYBRID X by 13STUDIO
+4D CASE RENDERING 0.2.4 · Windows 10 / 11 (64-bit) · Part of 4D CASE HYBRID X by 13STUDIO
 
 ## Overview
 
@@ -82,7 +82,7 @@ configuration for your installation, with Copy buttons.
 |---|---|
 | MCP server | `python <folder>\python\mcp\case4dr_mcp.py` |
 | Local API | 127.0.0.1:47410 (JSON-RPC 2.0, one message per line) |
-| Tools | 25: get_scene, screenshot, set_studio, add_light, update_light, set_environment, set_floor, set_camera, materials, stickers, sticker grabber, save_studio, render_still, render_status, command |
+| Tools | 26: get_scene, screenshot, set_studio, add_light, update_light, set_environment, set_floor, set_camera, materials, stickers, sticker grabber, save_studio, render_still, render_status, command |
 
 Claude Code:
 

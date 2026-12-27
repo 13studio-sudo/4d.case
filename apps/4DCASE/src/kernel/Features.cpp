@@ -106,8 +106,11 @@ namespace c4d {
 double fval(const json& p, const char* key, double def, ExprKind kind) {
     auto it = p.find(key);
     if (it == p.end() || it->is_null()) return def;
-    if (it->is_number()) return it->get<double>();
-    if (it->is_string()) { double v; std::string e; if (Expr::eval(it->get<std::string>(), kind, v, &e)) return v; throw std::runtime_error(std::string(key) + ": " + e); }
+    auto fit = [&](double v) {      // beyond this the kernel loses its precision, and finding the areas of a sketch does not end
+        if (kind == ExprKind::Length && !(std::fabs(v) <= 1e8)) throw std::runtime_error(std::string(key) + ": longer than 100 km (100000000 mm)");
+        return v; };
+    if (it->is_number()) return fit(it->get<double>());
+    if (it->is_string()) { double v; std::string e; if (Expr::eval(it->get<std::string>(), kind, v, &e)) return fit(v); throw std::runtime_error(std::string(key) + ": " + e); }
     return def;
 }
 static double L(const json& p, const char* k, double d) { return fval(p, k, d, ExprKind::Length); }
@@ -192,6 +195,9 @@ static TopoDS_Shape boolOnce(const TopoDS_Shape& a, const TopoDS_Shape& b, const
 }
 
 static TopoDS_Shape fixed(const TopoDS_Shape& s) {
+    // the repair ends the program on a shape with an empty part in it (a solid without a shell, a compound with nothing inside)
+    for (TopoDS_Iterator it(s); it.More(); it.Next()) if (!TopExp_Explorer(it.Value(), TopAbs_EDGE).More()) return s;
+    if (!TopExp_Explorer(s, TopAbs_FACE).More()) return s;
     Handle(ShapeFix_Shape) fx = new ShapeFix_Shape(s);
     fx->SetPrecision(1e-6); fx->SetMaxTolerance(1e-3); fx->Perform();
     return fx->Shape();
@@ -249,6 +255,7 @@ static TopoDS_Shape boolOp(const TopoDS_Shape& a, const TopoDS_Shape& b, const s
 // new/join/cut/intersect a tool shape into the model
 void applyOp(ModelState& st, Document& doc, Feature& f, const TopoDS_Shape& tool, const std::string& op, const json& targets) {
     if (tool.IsNull()) throw std::runtime_error("empty result");
+    if (op != "new" && op != "join" && op != "cut" && op != "intersect") throw std::runtime_error("op '" + op + "': write new, join, cut or intersect");
     std::vector<int> tg;
     if (targets.is_array()) for (auto& t : targets) tg.push_back(t.get<int>());
     if (tg.empty() && op != "new") {
@@ -444,7 +451,7 @@ TopoDS_Wire wireOf(const ModelState& st, const json& arr) {
             // 3D path: bent tube (lines + arcs of radius bend at each corner) or a smooth spline through the points
             std::vector<gp_Pnt> P;
             for (auto& q : it["pts"]) if (q.is_array() && q.size() >= 3) {
-                gp_Pnt np(q[0].get<double>(), q[1].get<double>(), q[2].get<double>());
+                gp_Pnt np(q.at(0).get<double>(), q.at(1).get<double>(), q.at(2).get<double>());
                 if (P.empty() || P.back().Distance(np) > 1e-6) P.push_back(np);
             }
             if (P.size() < 2) continue;
@@ -547,7 +554,7 @@ static void exExtrude(Document& doc, ModelState& st, Feature& f) {
     if (f.p.contains("curves")) {
         TopoDS_Wire w = wireOf(st, f.p["curves"]);
         gp_Dir n(0, 0, 1);
-        if (f.p["curves"].size() && f.p["curves"][0].contains("sk")) if (auto* so = st.sketch(f.p["curves"][0]["sk"].get<int>())) n = so->plane.Direction();
+        if (f.p["curves"].size() && f.p["curves"].at(0).contains("sk")) if (auto* so = st.sketch(f.p["curves"][0]["sk"].get<int>())) n = so->plane.Direction();
         gp_Vec v = gp_Vec(n) * d1;
         TopoDS_Shape base = w;
         if (extent == "sym") { gp_Trsf t; t.SetTranslation(-v); base = xformCopy(w, t); v *= 2; }
@@ -893,7 +900,7 @@ static void exPart(Document& doc, ModelState& st, Feature& f) {
     if (ops.is_array() && ops.size() > 1 && ops.back().is_object() && jget(ops.back(), "k", std::string()) == "soft") {       // the last step only softens the edges: start from the finished part if it is still known
         json p0 = f.p; p0["ops"].erase(p0["ops"].size() - 1); std::string k0 = "v1|" + p0.dump(); keyRefs(doc, st, p0, k0); auto b0 = partMemo.find(hash2(k0));
         if (b0 != partMemo.end()) { b0->second.used = ++partTick; auto src = b0->second.b; TopoDS_Shape first; made = true; bool inst = f.p.contains("inst") && f.p["inst"].size() == src.size();      // copies: rounded once, then placed again
-            for (auto& q : src) { TopoDS_Shape r = inst && k ? xformCopy(first, partPlace(f.p["inst"][k]) * partPlace(f.p["inst"][0]).Inverted()) : partSoft(q.first, ops.back(), q.second); if (!k) first = r; newBody(st, doc, f, k++, r, q.second); } }
+            for (auto& q : src) { TopoDS_Shape r = inst && k ? xformCopy(first, partPlace(f.p["inst"].at(k)) * partPlace(f.p["inst"].at(0)).Inverted()) : partSoft(q.first, ops.back(), q.second); if (!k) first = r; newBody(st, doc, f, k++, r, q.second); } }
     }
     if (!made) { TopoDS_Shape s = partShape(st, ops);
         if (f.p.contains("inst")) { const json& in = f.p["inst"]; if (in.size() > 100) throw std::runtime_error("at most 100 copies in one part");
@@ -915,7 +922,7 @@ std::vector<std::pair<std::string, std::string>> partsToFile(const Document& doc
 void partFromFile(const std::string& key, const std::string& data) {
     if (partMemo.count(key)) return; std::istringstream is(data, std::ios::binary); std::string l; std::getline(is, l); json h = json::parse(l, nullptr, false); if (h.is_discarded()) return;
     TopoDS_Shape all; BinTools::Read(all, is); if (all.IsNull()) return; KeptPart c; c.used = ++partTick; c.ms = jget(h, "ms", 1000.0); c.bin = data; int n = 0;
-    for (TopoDS_Iterator i(all); i.More(); i.Next(), n++) { c.b.push_back({i.Value(), n < (int)h["names"].size() ? h["names"][n].get<std::string>() : std::string("part")}); lasting[i.Value().TShape().get()] = key + strf(":%d", n); }
+    for (TopoDS_Iterator i(all); i.More(); i.Next(), n++) { c.b.push_back({i.Value(), n < (int)h["names"].size() ? h["names"].at(n).get<std::string>() : std::string("part")}); lasting[i.Value().TShape().get()] = key + strf(":%d", n); }
     if (n == (int)h["names"].size() && n) partMemo[key] = c;
 }
 
@@ -1060,13 +1067,14 @@ static void exPattern(Document& doc, ModelState& st, Feature& f) {
     if (kind == "circular") {
         gp_Ax1 ax; if (!axisOf(st, f.p.value("axis", json()), ax)) throw std::runtime_error("select an axis");
         int n = (int)N(f.p, "count", 4); double tot = A(f.p, "angle", 360);
-        if (n < 2) throw std::runtime_error("count must be >= 2");
+        if (n < 2 || n > 20000) throw std::runtime_error("count must be from 2 to 20000");
         double step = std::fabs(tot) >= 360 ? 360.0 / n : tot / (n - 1);
         for (int i = 1; i < n; i++) { gp_Trsf t; t.SetRotation(ax, step * i * M_PI / 180.0); T.push_back(t); }
     } else {
         gp_Ax1 a1, a2; bool has2 = axisOf(st, f.p.value("dir2", json()), a2);
         if (!axisOf(st, f.p.value("dir1", json()), a1)) a1 = gp_Ax1(gp_Pnt(), gp_Dir(1, 0, 0));
         int n1 = (int)N(f.p, "n1", 3), n2 = has2 ? (int)N(f.p, "n2", 1) : 1;
+        if (n1 < 1 || n2 < 1 || double(n1) * n2 > 20000) throw std::runtime_error("the copies in the two directions must be 1 or more, and 20000 at most together");
         double d1 = L(f.p, "d1", 20), d2 = L(f.p, "d2", 20);
         for (int i = 0; i < n1; i++) for (int j = 0; j < n2; j++) {
             if (!i && !j) continue;
@@ -1345,7 +1353,7 @@ static void exSplitKeep(Document& doc, ModelState& st, Feature& f) {
     if (!sp.IsDone()) throw std::runtime_error("trim: split failed");
     std::vector<TopoDS_Face> pieces;
     for (TopExp_Explorer ex(sp.Shape(), TopAbs_FACE); ex.More(); ex.Next()) pieces.push_back(TopoDS::Face(ex.Current()));
-    auto pts = [&](const char* k) { std::vector<gp_Pnt> v; if (f.p.contains(k)) for (auto& q : f.p[k]) v.push_back(gp_Pnt(q[0].get<double>(), q[1].get<double>(), q[2].get<double>())); return v; };
+    auto pts = [&](const char* k) { std::vector<gp_Pnt> v; if (f.p.contains(k)) for (auto& q : f.p[k]) v.push_back(gp_Pnt(q.at(0).get<double>(), q.at(1).get<double>(), q.at(2).get<double>())); return v; };
     auto keepP = pts("keep"), dropP = pts("drop");
     auto nearest = [&](const gp_Pnt& p) { int best = -1; double bd = 1e300; BRepBuilderAPI_MakeVertex mv(p);
         for (size_t i = 0; i < pieces.size(); i++) { BRepExtrema_DistShapeShape d(mv.Vertex(), pieces[i]); if (d.IsDone() && d.Value() < bd) { bd = d.Value(); best = (int)i; } }
@@ -1387,10 +1395,12 @@ static void exSOffset(Document& doc, ModelState& st, Feature& f) {
 static void exStitch(Document& doc, ModelState& st, Feature& f) {
     auto ids = intList(f.p, "bodies");
     if (ids.empty()) throw std::runtime_error("select surface bodies");
+    for (int id : ids) if (!st.body(id)) throw std::runtime_error(strf("stitch: body %d is not in the design", id));
     BRepBuilderAPI_Sewing sw(L(f.p, "tol", 0.01));
     for (int id : ids) if (Body* b = st.body(id)) sw.Add(b->shape);
     sw.Perform();
     TopoDS_Shape r = sw.SewedShape();
+    if (r.IsNull()) throw std::runtime_error("stitch: nothing to sew");
     for (TopExp_Explorer ex(r, TopAbs_SHELL); ex.More(); ex.Next()) {
         TopoDS_Shell sh = TopoDS::Shell(ex.Current());
         BRepBuilderAPI_MakeSolid ms(sh);
@@ -1473,7 +1483,7 @@ static gp_Trsf importRotation(const json& p) {
     gp_Trsf r;
     if (p.contains("rot") && p["rot"].is_object()) {
         auto ax = p["rot"].value("axis", json::array({1, 0, 0}));
-        gp_Vec v(ax[0].get<double>(), ax[1].get<double>(), ax[2].get<double>());
+        gp_Vec v(ax.at(0).get<double>(), ax.at(1).get<double>(), ax.at(2).get<double>());
         double deg = p["rot"].value("deg", 0.0);
         if (v.Magnitude() > 1e-9 && deg != 0) r.SetRotation(gp_Ax1(gp::Origin(), gp_Dir(v)), deg * M_PI / 180);
     } else if (double rx = jget(p, "rotX", 0.0); rx != 0) r.SetRotation(gp::OX(), rx * M_PI / 180);

@@ -71,7 +71,7 @@ void applyLayerJson(MaterialLayer& l, const json& j) {
     f("up", l.up); f("low", l.low); f("crevice", l.crevice); f("edge", l.edge); f("low_height", l.lowHeight); f("breakup", l.breakup);
     f("direction", l.direction); f("tex_scale", l.texScale);
     if (j.contains("seed")) l.seed = j["seed"].get<int>();
-    if (j.contains("color") && j["color"].is_array() && j["color"].size() >= 3) l.color = {j["color"][0].get<float>(), j["color"][1].get<float>(), j["color"][2].get<float>()};
+    if (j.contains("color") && j["color"].is_array() && j["color"].size() >= 3) l.color = {j["color"].at(0).get<float>(), j["color"].at(1).get<float>(), j["color"].at(2).get<float>()};
     if (j.contains("tex_color")) l.texBase = j["tex_color"].get<std::string>();
     if (j.contains("tex_roughness")) l.texRough = j["tex_roughness"].get<std::string>();
     if (j.contains("tex_normal")) l.texNormal = j["tex_normal"].get<std::string>();

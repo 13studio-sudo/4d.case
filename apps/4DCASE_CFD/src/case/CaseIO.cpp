@@ -237,9 +237,34 @@ bool importFoamCase(const std::string& dirIn, CaseModel& m, ImportReport& rep, s
     return true;
 }
 
-bool loadPartMeshes(CaseModel& m, std::string& err) {
+// the end of the old path (obj\car.obj, then car.obj) under the folder of the case and the four folders above it
+static std::string findMoved(const std::string& old, const std::string& caseDir) {
+    if (old.empty() || caseDir.empty()) return {};
+    std::vector<std::string> tails;
+    std::string tail = util::filename(old), up = util::parent(old);
+    for (int i = 0; i < 6; ++i) {
+        tails.insert(tails.begin(), tail);
+        std::string f = util::filename(up);
+        if (f.empty() || f.find(':') != std::string::npos) break;
+        tail = util::join(f, tail); up = util::parent(up);
+    }
+    std::string d = caseDir;
+    for (int i = 0; i < 5 && !d.empty(); ++i) {
+        for (auto& t : tails) { if (i && t == tails.back()) break; std::string f = util::join(d, t); if (util::fileExists(f)) return f; }   // the bare name counts beside the case only
+        std::string n = util::parent(d); if (n == d) break; d = n;
+    }
+    return {};
+}
+
+bool loadPartMeshes(CaseModel& m, std::string& err, const std::string& caseDir, std::vector<std::string>* moved) {
     for (Part& p : m.parts) {
         if (p.mesh) continue;
+        if (!util::fileExists(p.sourcePath)) {
+            std::string f = findMoved(p.sourcePath, caseDir);
+            if (f.empty()) { err = "the model file of part " + p.name + " is missing: " + (p.sourcePath.empty() ? std::string("no file named in the case") : p.sourcePath); return false; }
+            if (moved) moved->push_back("The model of part " + p.name + " was found at " + f + " (the case names " + p.sourcePath + "). Save the case to keep the new place.");
+            p.sourcePath = f;
+        }
         try {
             p.mesh = std::make_shared<TriMesh>(loadMesh(p.sourcePath));
             p.regionVisible.assign(p.mesh->regions.size(), true);

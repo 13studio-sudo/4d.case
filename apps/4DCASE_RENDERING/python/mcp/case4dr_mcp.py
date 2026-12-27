@@ -6,7 +6,7 @@ Claude Code:
 Claude Desktop (claude_desktop_config.json):
     {"mcpServers": {"4dcase-rendering": {"command": "python",
                     "args": ["<folder>/python/mcp/case4dr_mcp.py"], "env": {"CASE4DR_PORT": "47410"}}}}
-(Settings > Integrations in the app copies both with the right folder.)
+(SETTINGS > Control in the app copies both with the right folder.)
 
 Needs 4D CASE RENDERING running (it serves JSON-RPC on 127.0.0.1:CASE4DR_PORT).
 Standard library only. Protocol: MCP over newline-delimited JSON-RPC 2.0.
@@ -196,6 +196,7 @@ TOOLS = [
      "inputSchema": {"type": "object", "properties": {"width": {"type": "integer"}, "height": {"type": "integer"},
                                                       "samples": {"type": "integer"}, "path": {"type": "string"}}}},
     {"name": "render_status", "description": "Progress of the running render.", "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "render_cancel", "description": "Stop the running render; its picture is not kept.", "inputSchema": {"type": "object", "properties": {}}},
     {"name": "command", "description": "Run any app command (help lists them all with their parameters), e.g. method='studio.rotate' "
                                        "params={'degrees': 30}; 'undo'; 'part.show'; 'camera.save_view'; 'model.import'.",
      "inputSchema": {"type": "object", "properties": {"method": {"type": "string"}, "params": {"type": "object"}}, "required": ["method"]}},
@@ -292,6 +293,8 @@ def run_tool(name, a):
         return text(call("render.still", **a))
     if name == "render_status":
         return text(call("render.status"))
+    if name == "render_cancel":
+        return text(call("render.cancel"))
     if name == "command":
         return text(call(a["method"], **(a.get("params") or {})))
     raise ValueError("unknown tool %s" % name)
@@ -308,6 +311,8 @@ def reply(rid, result=None, error=None):
 
 
 def main():
+    for f in (sys.stdin, sys.stdout):      # MCP is UTF-8, a Windows pipe is not
+        f.reconfigure(encoding="utf-8")
     for line in sys.stdin:
         line = line.strip()
         if not line:
@@ -315,9 +320,15 @@ def main():
         try:
             req = json.loads(line)
         except ValueError:
+            reply(None, error={"code": -32700, "message": "parse error"})
+            continue
+        if not isinstance(req, dict):
+            reply(None, error={"code": -32600, "message": "a request is an object"})
             continue
         method, rid = req.get("method"), req.get("id")
         params = req.get("params") or {}
+        if not isinstance(params, dict):
+            params = {}
         if rid is None:      # notification
             continue
         try:
@@ -333,6 +344,8 @@ def main():
                 try:
                     content = run_tool(params.get("name"), params.get("arguments") or {})
                     reply(rid, {"content": content, "isError": False})
+                except KeyError as e:   # an argument the model left out
+                    reply(rid, {"content": text("error: the argument %s is missing" % e), "isError": True})
                 except Exception as e:  # tool errors are results, not protocol errors
                     reply(rid, {"content": text("error: %s" % e), "isError": True})
             elif method in ("resources/list", "prompts/list"):

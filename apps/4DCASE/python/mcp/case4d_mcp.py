@@ -422,9 +422,15 @@ def main():
         try:
             req = json.loads(line)
         except ValueError:
+            reply(None, error={"code": -32700, "message": "parse error"})
+            continue
+        if not isinstance(req, dict):
+            reply(None, error={"code": -32600, "message": "a request is an object"})
             continue
         method, rid = req.get("method"), req.get("id")
         params = req.get("params") or {}
+        if not isinstance(params, dict):
+            params = {}
         if rid is None:      # notification
             continue
         try:
@@ -442,6 +448,8 @@ def main():
                 try:
                     content = run_tool(params.get("name"), params.get("arguments") or {})
                     reply(rid, {"content": content, "isError": False})
+                except KeyError as e:   # an argument the model left out
+                    reply(rid, {"content": text("error: the argument %s is missing" % e), "isError": True})
                 except Exception as e:  # tool errors are results, not protocol errors
                     reply(rid, {"content": text("error: %s" % e), "isError": True})
             elif method in ("resources/list", "prompts/list"):

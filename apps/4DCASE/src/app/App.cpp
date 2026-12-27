@@ -760,7 +760,7 @@ json App::drawing(json spec) {
         for (auto& m : ui::materials()) if (m.name == d.material) d.density = m.density;
         B.push_back(d);
     }
-    if (!spec.contains("path") && spec.contains("paths") && !spec["paths"].empty()) spec["path"] = spec["paths"][0];
+    if (!spec.contains("path") && spec.contains("paths") && !spec["paths"].empty()) spec["path"] = spec["paths"].at(0);
     std::string path = spec.contains("path") ? spec["path"].get<std::string>() : "";
     for (auto& q : spec.contains("paths") ? spec["paths"] : json::array({path})) c4dfolder::check(q.get<std::string>());
     Activity act("Drawing " + fileName(path));

@@ -52,7 +52,7 @@ void AsmRun::compile(Document& d) {
         Joint J; J.name = j.at("name"); auto it = ty.find(j.at("type").get<std::string>()); if (it == ty.end()) throw std::runtime_error("type: fixed rev slide cyl ball planar inline pin");
         J.type = it->second; J.a = cidx(j, "a"); J.b = cidx(j, "b"); json fr = j; if (J.type == Pin) fr.erase("x"); gp_Ax2 f = partFrame(fr); J.P = v3(f.Location()); J.X = v3(f.XDirection()); J.Y = v3(f.YDirection()); J.Z = v3(f.Direction());
         if (J.type == Pin) { json u = {{"ax", j.at("x")}}; J.UB = v3(partFrame(u).Direction()); }
-        if (j.contains("lim")) { J.lim = true; J.lo = j["lim"][0]; J.hi = j["lim"][1]; } J.drv = jget(j, "drv", false); joints.push_back(J);
+        if (j.contains("lim")) { J.lim = true; J.lo = j["lim"].at(0); J.hi = j["lim"].at(1); } J.drv = jget(j, "drv", false); joints.push_back(J);
     } catch (std::exception& e) { err(std::string("joint ") + jget(j, "name", std::string("?")) + ": " + e.what()); } }
     if (A.contains("couple")) for (auto& c : A["couple"]) { Couple C; C.name = jget(c, "name", std::string("coupling"));      // {a, b, ratio}: b = ratio * a   or {terms: [[joint, k], ...], c}
         if (c.contains("terms")) { for (auto& q : c["terms"]) { int j = joint(q.at(0)); if (j < 0) err("no joint named " + q.at(0).get<std::string>()); else C.t.push_back({j, q.at(1)}); } C.c = jget(c, "c", 0.0); }

@@ -1,4 +1,7 @@
 // 4D CASE - parts from one description (see Part.h, docs/PART.md)
+#include <TColStd_HArray1OfInteger.hxx>
+#include <TColStd_HArray1OfReal.hxx>
+#include <BRep_Tool.hxx>
 #include <condition_variable>
 #include <filesystem>
 #include <fstream>
@@ -351,9 +354,11 @@ static TopoDS_Shape prim(const ModelState& st, const json& j) {
     else if (k == "pipe") { TopoDS_Wire w = pathWire(j); auto a = startOf(w); double r = N(j, "d", 3) / 2; s = sweepRound(w, {a}, r); if (j.contains("di")) s = boolMany(s, {sweepRound(w, {a}, N(j, "di", 1) / 2)}, 1); mid = false; }
     else if (k == "coil") { double R = N(j, "D", 8) / 2, d = N(j, "d", 1), H = N(j, "h", 20); double n = N(j, "n", 6), dead = N(j, "dead", 1); mid = false;       // closed ends: dead coils lie d apart
         double tot = n + 2 * dead; double free = H - d - 2 * dead * d, pitch = free / n; auto z = [&](double t) { return d / 2 + (t < dead ? t * d : t < dead + n ? dead * d + (t - dead) * pitch : dead * d + free + (t - dead - n) * d); };
-        for (int per : {12, 14, 11, 16, 10, 18}) { vector<gp_Pnt> P; int K = (int)std::ceil(tot * per);                    // some point counts defeat the sweep: try the next
+        for (double split : {2.0, 1.0, 3.0, 1.5, 0.0}) for (int per : {12, 14, 11, 16, 10, 18}) { if (!s.IsNull()) break; vector<gp_Pnt> P; int K = (int)std::ceil(tot * per);                    // some point counts defeat the sweep: try the next
             for (int i = 0; i <= K; i++) { double t = tot * i / K; double zz = 0; for (int q = -4; q <= 4; q++) zz += z(std::clamp(t + q * 0.05, 0.0, tot)) / 9; P.push_back(gp_Pnt(R * cos(2 * M_PI * t), R * sin(2 * M_PI * t), zz)); }
-            try { TopoDS_Wire w = BRepBuilderAPI_MakeWire(splineEdge(P, false)).Wire(); BRepOffsetAPI_MakePipeShell ps(w); ps.SetMode(gp_Dir(0, 0, 1)); auto a = startOf(w); ps.Add(BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(gp_Circ(gp_Ax2(a.first, gp_Dir(a.second)), d / 2)).Edge()).Wire()); ps.Build(); if (!ps.IsDone()) continue; ps.MakeSolid(); s = ps.Shape(); break; } catch (Standard_Failure&) {} }
+            try { TopoDS_Edge one = splineEdge(P, false); TopoDS_Wire w; { double u0, u1; Handle(Geom_Curve) cv = BRep_Tool::Curve(one, u0, u1); BRepBuilderAPI_MakeWire mw; int parts = split > 0 ? std::max(1, (int)std::ceil(tot * split)) : 1;   // one face per half turn: a single face over all coils takes 12 s to mesh
+                for (int q = 0; q < parts; q++) mw.Add(BRepBuilderAPI_MakeEdge(cv, u0 + (u1 - u0) * q / parts, u0 + (u1 - u0) * (q + 1) / parts).Edge()); w = mw.Wire(); }
+                BRepOffsetAPI_MakePipeShell ps(w); ps.SetMode(gp_Dir(0, 0, 1)); auto a = startOf(w); ps.Add(BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(gp_Circ(gp_Ax2(a.first, gp_Dir(a.second)), d / 2)).Edge()).Wire()); ps.Build(); if (!ps.IsDone()) continue; ps.MakeSolid(); if (split > 0 && !BRepCheck_Analyzer(ps.Shape()).IsValid()) continue; s = ps.Shape(); break; } catch (Standard_Failure&) {} }
         if (s.IsNull()) throw std::runtime_error("coil failed"); }
     else if (k == "loft") { BRepOffsetAPI_ThruSections ts(true, jget(j, "ruled", false)); ts.CheckCompatibility(jget(j, "fit", true)); for (auto& q : j.at("sec")) ts.AddWire(TopoDS::Wire(moved(profileWire(q), partPlace(q)))); ts.Build(); if (!ts.IsDone()) throw std::runtime_error("loft failed"); s = ts.Shape(); mid = false; }
     else if (k == "grid") {                                              // one smooth surface through rows of points; down: thick block below it, else closed by flat ends (first and last row, and the two lines of end points)
@@ -364,6 +369,21 @@ static TopoDS_Shape prim(const ModelState& st, const json& j) {
             BRepBuilderAPI_Sewing sw(0.05); sw.Add(F); sw.Add(cap({ed(S->UIso(u0)), ln(a, b)})); sw.Add(cap({ed(S->UIso(u1)), ln(c, d)})); sw.Add(cap({ed(S->VIso(v0)), ed(S->VIso(v1)), ln(a, b), ln(c, d)})); sw.Perform(); TopoDS_Shape q = sw.SewedShape(); TopExp_Explorer ex(q, TopAbs_SHELL); if (!ex.More()) throw std::runtime_error("the grid does not close");
             TopoDS_Solid so = BRepBuilderAPI_MakeSolid(TopoDS::Shell(ex.Current())).Solid(); BRepLib::OrientClosedSolid(so); s = so; }
         mid = false; }
+    else if (k == "nurbs") {                                             // a closed tube shaped surface from control points: rows along the body, every row starts and ends at the same point (seam). First / last row may be one point (closed tip), else a flat end
+        const json& R = j.at("cv"); const int nu = (int)R.size(), nv = (int)R.at(0).size(), du = std::min(nu - 1, (int)N(j, "du", 3)), dv = std::min(nv - 1, (int)N(j, "dv", 3));
+        TColgp_Array2OfPnt P(1, nu, 1, nv); for (int i = 0; i < nu; i++) { if ((int)R[i].size() != nv) throw std::runtime_error("nurbs: every row needs the same number of points"); for (int q = 0; q < nv; q++) P(i + 1, q + 1) = pnt(R[i][q]); }
+        auto knots = [&](const char* key, int n, int d, Handle(TColStd_HArray1OfReal)& K, Handle(TColStd_HArray1OfInteger)& M) { vector<double> v; if (j.contains(key)) for (auto& q : j[key]) v.push_back(num(q)); else for (int i = 0; i <= n - d; i++) v.push_back((double)i / (n - d));
+            if ((int)v.size() != n - d + 1) throw std::runtime_error("nurbs: wrong number of knots"); K = new TColStd_HArray1OfReal(1, (int)v.size()); M = new TColStd_HArray1OfInteger(1, (int)v.size()); for (int i = 1; i <= (int)v.size(); i++) { K->SetValue(i, v[i - 1]); M->SetValue(i, i == 1 || i == (int)v.size() ? d + 1 : 1); } };
+        Handle(TColStd_HArray1OfReal) KU, KV; Handle(TColStd_HArray1OfInteger) MU, MV; knots("ku", nu, du, KU, MU); knots("kv", nv, dv, KV, MV);
+        Handle(Geom_BSplineSurface) S = new Geom_BSplineSurface(P, KU->Array1(), KV->Array1(), MU->Array1(), MV->Array1(), du, dv); double u0, u1, v0, v1; S->Bounds(u0, u1, v0, v1);
+        BRepBuilderAPI_Sewing sw(0.01); sw.Add(BRepBuilderAPI_MakeFace(S, 1e-6).Face());
+        for (int e = 0; e < 2; e++) { bool tip = true; for (int q = 2; q <= nv; q++) if (P(e ? nu : 1, q).Distance(P(e ? nu : 1, 1)) > 1e-6) tip = false; if (tip) continue;
+            BRepBuilderAPI_MakeWire w(BRepBuilderAPI_MakeEdge(S->UIso(e ? u1 : u0)).Edge()); BRepBuilderAPI_MakeFace f(w.Wire(), true); if (!f.IsDone()) throw std::runtime_error("nurbs: the first and last row must be flat"); sw.Add(f.Face()); }
+        sw.Perform(); TopExp_Explorer ex(sw.SewedShape(), TopAbs_SHELL); if (!ex.More()) throw std::runtime_error("nurbs: the surface does not close"); TopoDS_Shell sh = TopoDS::Shell(ex.Current()); TopoDS_Solid so = BRepBuilderAPI_MakeSolid(sh).Solid();
+        // the outside is found by the sign of the volume. OrientClosedSolid sends a line through the surface, that failed on a side pod with a steep lip: the hollow then counted as material
+        { GProp_GProps g; BRepGProp::VolumeProperties(so, g); if (g.Mass() < 0) { sh = TopoDS::Shell(sh.Reversed()); so = BRepBuilderAPI_MakeSolid(sh).Solid(); } } s = so; mid = false;
+        // inner: a second closed surface completely inside the first one becomes a hollow space. Nothing is intersected, so a thin skin with a constant wall takes no time
+        if (j.contains("inner")) { json q = j["inner"]; q["k"] = "nurbs"; TopoDS_Shape in = prim(st, q); TopExp_Explorer e1(so, TopAbs_SHELL), e2(in, TopAbs_SHELL); BRep_Builder bb; TopoDS_Solid h; bb.MakeSolid(h); bb.Add(h, e1.Current()); bb.Add(h, e2.Current().Reversed()); s = h; } }
     else if (k == "ref") { string nm = j.at("body"); const Body* b = st.named(nm); if (!b || b->shape.IsNull()) throw std::runtime_error("no body named " + nm); s = b->shape; mid = false; }
     else if (k == "group") { s = partShape(st, j.at("ops")); mid = false; }
     else throw std::runtime_error("unknown kind '" + k + "'");
@@ -372,6 +392,8 @@ static TopoDS_Shape prim(const ModelState& st, const json& j) {
 }
 
 // ---------------------------------------------------------------- edge selection
+static double edgeAngle(const TopoDS_Edge& e, const TopoDS_Face& a, const TopoDS_Face& b, double t);
+static bool innerCorner(const TopoDS_Edge& e, const TopoDS_Face& a, const TopoDS_Face& b);
 static vector<TopoDS_Edge> pickEdges(const TopoDS_Shape& s, const json& j) {
     TopTools_IndexedMapOfShape M; TopExp::MapShapes(s, TopAbs_EDGE, M); TopTools_IndexedDataMapOfShapeListOfShape F; TopExp::MapShapesAndAncestors(s, TopAbs_EDGE, TopAbs_FACE, F);
     vector<TopoDS_Edge> out; const json sel = j.value("sel", json("all")); double tol = N(j, "tol", 0.05);
@@ -383,6 +405,10 @@ static vector<TopoDS_Edge> pickEdges(const TopoDS_Shape& s, const json& j) {
             if (sel.contains("dir")) { gp_Dir d = dirOf(sel["dir"]); ok &= c.GetType() == GeomAbs_Line && a.Distance(b) > 1e-6 && gp_Dir(gp_Vec(a, b)).IsParallel(d, 1e-3); }
             const char* nm[3] = {"x", "y", "z"}; for (int q = 0; q < 3; q++) if (sel.contains(nm[q])) { double lo, hi; if (sel[nm[q]].is_array()) { lo = num(sel[nm[q]][0]); hi = num(sel[nm[q]][1]); } else lo = hi = num(sel[nm[q]]); for (auto& p : {a, b, m}) { double v = q == 0 ? p.X() : q == 1 ? p.Y() : p.Z(); ok &= v >= lo - tol && v <= hi + tol; } }
             if (sel.contains("circ")) { ok &= c.GetType() == GeomAbs_Circle; if (ok && !sel["circ"].is_boolean()) { bool one = false; json l = sel["circ"].is_array() ? sel["circ"] : json::array({sel["circ"]}); for (auto& d : l) one |= std::fabs(2 * c.Circle().Radius() - num(d)) < 0.02; ok &= one; } }
+            // corner: "inner" (material turns inwards, as a milling cutter leaves it) or "outer"; only where the faces meet at an angle, tangent joins stay
+            if (ok && (sel.contains("corner") || sel.contains("ang"))) { auto& l = F.FindFromKey(e); if (l.Extent() != 2) continue; TopoDS_Face fa = TopoDS::Face(l.First()), fb = TopoDS::Face(l.Last()); double lo = 12, hi = 168; if (sel.contains("ang")) { lo = num(sel["ang"].at(0)); hi = num(sel["ang"].at(1)); }
+                for (double t : {.5, .06, .94}) { double w = edgeAngle(e, fa, fb, t); ok &= w >= lo && w <= hi; } if (ok && sel.contains("corner")) ok = innerCorner(e, fa, fb) == (sel["corner"] == "inner"); }
+            if (ok && sel.contains("len")) ok = GCPnts_AbscissaPoint::Length(c, 1e-3) >= num(sel["len"]);
         }
         if (ok) out.push_back(e); }
     return out;
@@ -410,20 +436,21 @@ static double meshVol(const TopoDS_Shape& s) {
         for (int i = 1; i <= t->NbTriangles(); i++) { int a, b, d; t->Triangle(i).Get(a, b, d); gp_Trsf T = L.Transformation(); gp_XYZ A = t->Node(a).Transformed(T).XYZ(), B = t->Node(b).Transformed(T).XYZ(), C = t->Node(d).Transformed(T).XYZ(); v += sg * A.Dot(B.Crossed(C)) / 6; } }
     return v;
 }
-static TopoDS_Shape softEdges(const TopoDS_Shape& s, double r, double lo, double hi, double limit, bool inner, int& done, int& left) {
+static TopoDS_Shape softEdges(const TopoDS_Shape& s, double r, double lo, double hi, double limit, int mode, int& done, int& left, const json& cfg = json::object()) {      // mode 0: straight inner corners stay, 1: every edge, 2: inner corners only, 3: outer corners only
     TopTools_IndexedDataMapOfShapeListOfShape F; TopExp::MapShapesAndAncestors(s, TopAbs_EDGE, TopAbs_FACE, F); vector<std::pair<TopoDS_Edge, double>> E; vector<TopoDS_Edge> slow; done = left = 0;
     for (int i = 1; i <= F.Extent(); i++) {
         TopoDS_Edge e = TopoDS::Edge(F.FindKey(i)); auto& l = F(i); if (l.Extent() != 2 || l.First().IsSame(l.Last()) || BRep_Tool::Degenerated(e)) continue;
-        try { BRepAdaptor_Curve c(e); double len = GCPnts_AbscissaPoint::Length(c, 1e-3); if (len < 2.5 * r) continue; TopoDS_Face a = TopoDS::Face(l.First()), b = TopoDS::Face(l.Last()); bool ok = true; for (double t : {.5, .1, .9}) { double w = edgeAngle(e, a, b, t); ok &= w >= lo && w <= hi; } if (ok && !inner && c.GetType() == GeomAbs_Line && innerCorner(e, a, b)) ok = false; if (ok) { E.push_back({e, len}); if (heavyFace(a) || heavyFace(b)) slow.push_back(e); } } catch (const Standard_Failure&) {}
+        try { BRepAdaptor_Curve c(e); double len = GCPnts_AbscissaPoint::Length(c, 1e-3); if (len < (mode > 1 ? 1.2 : 2.5) * r) continue; TopoDS_Face a = TopoDS::Face(l.First()), b = TopoDS::Face(l.Last()); bool ok = true; for (double t : {.5, .1, .9}) { double w = edgeAngle(e, a, b, t); ok &= w >= lo && w <= hi; } if (ok && !mode && c.GetType() == GeomAbs_Line && innerCorner(e, a, b)) ok = false; if (ok && mode > 1) ok = innerCorner(e, a, b) == (mode == 2);
+            if (ok && cfg.contains("skip")) for (auto& z : cfg["skip"]) { gp_Pnt o = pnt(z.at("at")); gp_Dir ax = dirOf(z.at("ax")); double R = num(z.at("d")) / 2; bool all = true; for (double t : {0.02, .25, .5, .75, .98}) { gp_Pnt q = c.Value(c.FirstParameter() + (c.LastParameter() - c.FirstParameter()) * t); all &= gp_Vec(o, q).Crossed(gp_Vec(ax)).Magnitude() < R; } if (all) { ok = false; break; } } if (ok) { E.push_back({e, len}); if (heavyFace(a) || heavyFace(b)) slow.push_back(e); } } catch (const Standard_Failure&) {}
     }
     if (E.empty()) return s;
     auto t0 = std::chrono::steady_clock::now(); auto late = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() > limit; };
-    double v0 = volOf(s); bool sound = BRepCheck_Analyzer(s).IsValid(); int why[5] = {0, 0, 0, 0, 0}; int solids = 0; for (TopExp_Explorer x(s, TopAbs_SOLID); x.More(); x.Next()) solids++; if (!sound) { Log::warn("soft: the part is not sound before rounding, its edges stay sharp"); return s; }
+    const int faults = cfg.value("faults", 5); int told = 0; double v0 = volOf(s); bool sound = BRepCheck_Analyzer(s).IsValid(); int why[5] = {0, 0, 0, 0, 0}; int solids = 0; for (TopExp_Explorer x(s, TopAbs_SOLID); x.More(); x.Next()) solids++; if (!sound) { Log::warn("soft: the part is not sound before rounding, its edges stay sharp"); return s; }
     vector<TopoDS_Edge> good; vector<double> rad; TopoDS_Shape best = s;
     // One try runs in its own thread: on some edges between free-form faces the fillet search of the kernel never ends. After 15 s the try is given up.
     struct Job { std::mutex m; std::condition_variable cv; bool end = false; int why = 5; double dv = 0; TopoDS_Shape out; }; auto vm = std::make_shared<std::once_flag>(); auto v1 = std::make_shared<double>(0); int hung = 0; double worst = 0;
     auto attempt = [&](const vector<TopoDS_Edge>& add, double ra) {
-        if (hung > 3 || why[4] > 5) return false;      // one fault in the kernel costs only the edges of that try
+        if (hung > 3 || why[4] > faults) return false;      // one fault in the kernel costs only the edges of that try
         auto job = std::make_shared<Job>(); vector<TopoDS_Edge> on = good; on.insert(on.end(), add.begin(), add.end()); vector<double> rs = rad; rs.resize(on.size(), ra);
         std::thread([job, on, rs, vm, v1, s, E, r, v0, solids, sound] { int why = 4; double dv = 0; TopoDS_Shape t; Crash::guard("soft edges", [&] { try {
                 BRepFilletAPI_MakeFillet f(s); double len = 0; for (size_t i = 0; i < on.size(); i++) if (!f.Contour(on[i])) f.Add(rs[i], on[i]); for (auto& q : E) if (f.Contour(q.first)) len += q.second;
@@ -432,7 +459,7 @@ static TopoDS_Shape softEdges(const TopoDS_Shape& s, double r, double lo, double
             std::lock_guard<std::mutex> g(job->m); job->why = why; job->dv = dv; job->out = t; job->end = true; job->cv.notify_all(); }).detach();
         std::unique_lock<std::mutex> g(job->m); if (!job->cv.wait_for(g, std::chrono::seconds(15), [&] { return job->end; })) { hung++; return false; }
         if (job->why >= 0) { why[job->why]++; if (job->why == 2 && std::fabs(job->dv) > std::fabs(worst)) worst = job->dv; return false; } best = job->out; return true; };
-    std::function<void(vector<TopoDS_Edge>)> go = [&](vector<TopoDS_Edge> q) { if (q.empty() || late()) return; if (attempt(q, r)) { good.insert(good.end(), q.begin(), q.end()); rad.resize(good.size(), r); return; } if (q.size() == 1) return; size_t h = q.size() / 2; go({q.begin(), q.begin() + h}); go({q.begin() + h, q.end()}); };
+    std::function<void(vector<TopoDS_Edge>)> go = [&](vector<TopoDS_Edge> q) { if (q.empty() || late()) return; if (attempt(q, r)) { good.insert(good.end(), q.begin(), q.end()); rad.resize(good.size(), r); return; } if (q.size() == 1) { if (told++ < 24) { BRepAdaptor_Curve c(q[0]); gp_Pnt a = c.Value(c.FirstParameter()), b = c.Value(c.LastParameter()), m = c.Value((c.FirstParameter() + c.LastParameter()) / 2); Log::info("soft: edge stays, %.1f %.1f %.1f | %.1f %.1f %.1f | %.1f %.1f %.1f", a.X(), a.Y(), a.Z(), m.X(), m.Y(), m.Z(), b.X(), b.Y(), b.Z()); } return; } size_t h = q.size() / 2; go({q.begin(), q.begin() + h}); go({q.begin() + h, q.end()}); };
     vector<TopoDS_Edge> all, hard; for (auto& q : E) { bool sl = false; for (auto& w : slow) sl |= w.IsSame(q.first); if (!sl) all.push_back(q.first); }
     for (int round = 0; round < 25 && !all.empty() && !late(); round++) {       // first without the edges the kernel itself reports as impossible together
         if (attempt(all, r)) { good = all; rad.assign(good.size(), r); all.clear(); break; }
@@ -455,8 +482,9 @@ static TopoDS_Shape softEdges(const TopoDS_Shape& s, double r, double lo, double
 }
 
 // Edges that failed get another chance on the part that is already rounded: there the corners beside them look different and many go through.
+static int softMode(const json& j) { string c = j.value("corner", string()); return c == "inner" ? 2 : c == "outer" ? 3 : j.value("inner", true) ? 1 : 0; }
 static void softAgain(TopoDS_Shape& r, const json& j, double lo, double hi, const string& name, int& n, int& l) {
-    for (int pass = 2; pass < 5 && l > 0; pass++) { int a = 0, b = 0; TopoDS_Shape t = softEdges(r, N(j, "r", 0.1), lo, hi, N(j, "limit", 60), j.value("inner", true), a, b); if (!a) break; Log::info("soft %s: pass %d rounded %d more edges, %d left", name.c_str(), pass, a, b); r = t; n += a; l = b; }
+    for (int pass = 2; pass < 5 && l > 0; pass++) { int a = 0, b = 0; TopoDS_Shape t = softEdges(r, N(j, "r", 0.1), lo, hi, N(j, "limit", 60), softMode(j), a, b, j); if (!a) break; Log::info("soft %s: pass %d rounded %d more edges, %d left", name.c_str(), pass, a, b); r = t; n += a; l = b; }
 }
 
 // Rounding a part can take a minute. With C4D_SOFT_CACHE=<folder> the result is kept there under a key made of the shape before rounding and the settings:
@@ -466,7 +494,7 @@ TopoDS_Shape partSoft(const TopoDS_Shape& s, const json& j, const string& name) 
     if (dir) { std::ostringstream o; BinTools::Write(s, o, false, false, BinTools_FormatVersion_CURRENT); string b = o.str(); json q = j; q.erase("limit"); b += q.dump() + "v3"; uint64_t h1 = 14695981039346656037ull, h2 = 1099511628211ull; for (unsigned char c : b) { h1 = (h1 ^ c) * 1099511628211ull; h2 = (h2 + c) * 6364136223846793005ull + 1; }
         char t[40]; snprintf(t, sizeof t, "%016llx%016llx", (unsigned long long)h1, (unsigned long long)h2); file = string(dir) + "/" + t;
         std::ifstream m(file + ".txt"); if (m >> n >> l) { std::ifstream in(file + ".bin", std::ios::binary); TopoDS_Shape r; if (in) { try { BinTools::Read(r, in); } catch (const Standard_Failure&) { r.Nullify(); } } if (!r.IsNull()) { std::ifstream d(file + ".p"); if (l > 0 && !d) { int n0 = n; softAgain(r, j, num(g[0]), num(g[1]), name, n, l); if (n > n0) { std::ofstream o(file + ".bin", std::ios::binary); BinTools::Write(r, o, false, false, BinTools_FormatVersion_CURRENT); std::ofstream(file + ".txt") << n << " " << l << " " << name << "\n"; } std::ofstream(file + ".p") << 1; } Log::info("soft %s: %d edges, %d left sharp, kept", name.c_str(), n, l); return r; } n = l = 0; } }
-    TopoDS_Shape r = softEdges(s, N(j, "r", 0.1), num(g[0]), num(g[1]), N(j, "limit", 60), j.value("inner", true), n, l); softAgain(r, j, num(g[0]), num(g[1]), name, n, l);
+    TopoDS_Shape r = softEdges(s, N(j, "r", 0.1), num(g[0]), num(g[1]), N(j, "limit", 60), softMode(j), n, l, j); softAgain(r, j, num(g[0]), num(g[1]), name, n, l);
     if (dir) { string tmp = file + "." + std::to_string((long long)std::chrono::steady_clock::now().time_since_epoch().count()); { std::ofstream o(tmp, std::ios::binary); BinTools::Write(r, o, false, false, BinTools_FormatVersion_CURRENT); } std::error_code ec; std::filesystem::rename(tmp, file + ".bin", ec); if (!ec) std::ofstream(file + ".txt") << n << " " << l << " " << name << "\n", std::ofstream(file + ".p") << 1; }
     Log::info("soft %s: %d edges, %d left sharp, %.1f s", name.c_str(), n, l, std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count()); return r;
 }

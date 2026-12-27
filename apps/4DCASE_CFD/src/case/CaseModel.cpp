@@ -284,7 +284,7 @@ bool CaseModel::fromJson(const std::string& text, std::string& err) {
         }
         auto& d = j["domain"];
         domain.lo = jv3(d["lo"], domain.lo); domain.hi = jv3(d["hi"], domain.hi);
-        if (d["n"].is_array()) { domain.nx = d["n"][0]; domain.ny = d["n"][1]; domain.nz = d["n"][2]; }
+        if (d["n"].is_array()) { domain.nx = d["n"].at(0); domain.ny = d["n"].at(1); domain.nz = d["n"].at(2); }
         domain.ground = (GroundBC)d.value("ground", 0); domain.top = (SideBC)d.value("top", 0); domain.sides = (SideBC)d.value("sides", 0);
         auto& f = j["flow"];
         flow.U = f.value("U", 100.0); flow.nu = f.value("nu", 1.5e-5); flow.rho = f.value("rho", 1.225);
@@ -301,7 +301,7 @@ bool CaseModel::fromJson(const std::string& text, std::string& err) {
         solver.avgStart = s.value("avgStart", 0.1); solver.nProcs = s.value("nProcs", 8); solver.writeEvery = s.value("writeEvery", 1000);
         solver.upwind = s.value("upwind", false);
         solver.decompMethod = s.value("decompMethod", 0);
-        if (s.contains("decompN") && s["decompN"].is_array() && s["decompN"].size() == 3) for (int k = 0; k < 3; ++k) solver.decompN[k] = s["decompN"][k];
+        if (s.contains("decompN") && s["decompN"].is_array() && s["decompN"].size() == 3) for (int k = 0; k < 3; ++k) solver.decompN[k] = s["decompN"].at(k);
         solver.decompOrder = s.value("decompOrder", std::string("xyz"));
         solver.mpiArgs = s.value("mpiArgs", std::string());
         solver.hosts = s.value("hosts", std::string());

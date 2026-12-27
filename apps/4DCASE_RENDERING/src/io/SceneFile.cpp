@@ -93,7 +93,7 @@ static void studioFromJson(const json& j, const fs::path& dir, Scene& n) {
         n.floor.layers.clear(); if (fl.contains("layers")) n.floor.layers = layersFromJson(fl["layers"]);
         n.floor.platform = glm::vec2(0); n.floor.rotation = fl.value("rotation", 0.f);
         if (fl.contains("platform") && fl["platform"].is_array() && fl["platform"].size() == 2)
-            n.floor.platform = {fl["platform"][0].get<float>(), fl["platform"][1].get<float>()};
+            n.floor.platform = {fl["platform"].at(0).get<float>(), fl["platform"].at(1).get<float>()};
     }
     if (j.contains("env")) {
         auto& e = j["env"];
@@ -109,7 +109,7 @@ static void studioFromJson(const json& j, const fs::path& dir, Scene& n) {
     }
     glm::vec4 sp(0.f);
     json sc = j.value("scenery", json::object());
-    if (sc.contains("params") && sc["params"].is_array() && sc["params"].size() == 4) for (int i = 0; i < 4; ++i) sp[i] = sc["params"][i].get<float>();
+    if (sc.contains("params") && sc["params"].is_array() && sc["params"].size() == 4) for (int i = 0; i < 4; ++i) sp[i] = sc["params"].at(i).get<float>();
     setStudioScenery(n, sc.value("name", std::string()), sp, sc.contains("xform") ? gm4(sc, "xform") : glm::mat4(1.f));
     if (j.contains("render")) {
         auto& r = j["render"];

@@ -4,6 +4,8 @@ setlocal
 set BUILD_RESULT=1
 cd /d "%~dp0"
 title 4D CASE HYBRID X - build
+rem with UCRT64_BIN (the ucrt64\bin folder of a compiler without the rest of MSYS2) the bash of Git for Windows does the work
+if defined UCRT64_BIN if exist "%ProgramFiles%\Git\bin\bash.exe" goto git
 if not defined MSYS2_ROOT set "MSYS2_ROOT=C:\msys64"
 if exist "%MSYS2_ROOT%\usr\bin\bash.exe" goto build
 echo.
@@ -19,6 +21,12 @@ set MSYSTEM=UCRT64
 set CHERE_INVOKING=1
 "%MSYS2_ROOT%\usr\bin\bash.exe" -lc "bash build/build.sh %*"
 set BUILD_RESULT=%ERRORLEVEL%
+goto result
+:git
+set NO_PACMAN=1
+"%ProgramFiles%\Git\bin\bash.exe" -c "bash build/build.sh %*"
+set BUILD_RESULT=%ERRORLEVEL%
+:result
 if not "%BUILD_RESULT%"=="0" echo.& echo  The build stopped with an error. The lines above say where.
 :end
 echo.

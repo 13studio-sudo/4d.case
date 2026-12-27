@@ -32,7 +32,7 @@ File > Settings, or the gear at the top right. Every change shows at once and is
 - **Panels**: which panels are open; Reset panel layout.
 - **Toolbox**: the tools in the ribbon.
 - **Keyboard**: click a shortcut and press the new key.
-- **Integrations**: local API and the set-up text for Claude.
+- **Control**: manual, Claude or an open source model; the work folder; local API and the set-up text for Claude.
 - **Presets**: save the look, toolbox, shortcuts and panel layout as a .zip, or load one. A preset of 4D CASE works too, without
   its panel layout. A preset holds no folders and no file names. Reset everything is here as well.
 
@@ -119,3 +119,9 @@ fields; the TIME STEPS panel says which fields are used when they differ from th
 - The paper's "zero gradient" tunnel walls are written as zero gradient with no flow through the wall (slip), because
   a pure zero-gradient velocity lets air enter through the sides and diverges on bluff cars.
 - Spalart-Allmaras DDES and Smagorinsky both ran in tests with the Windows OpenFOAM v2606 build (WALE untested). Keep the LES Courant number near 1-3 (SOLVER shows it); a much larger time step stops the solver at the first step.
+
+## Commands and moved cases
+
+- The command line and the local server check every value. A wrong one changes nothing; the answer says what the command takes.
+- A case file names its model with the full path. When that file is gone, the same file is looked for beside the case and in the folders around it,
+  so a project that was moved as a whole still opens. Save the case to keep the new place. If nothing is found, a window names the missing file.

@@ -1,4 +1,4 @@
-# Tools in 0.0.1
+# Tools
 Every command from the reference toolset, by workspace and group. Default hotkeys are listed per tool; change them in Settings > Keyboard.
 
 ## SKETCH / CREATE

@@ -192,7 +192,7 @@ void App::loadSettings() {
             look.theme = u.value("theme", 0) == 1 ? "light" : "dark";
             look.uiScale = c4dui::snapScale(look.uiScale * u.value("uiScale", 1.f));
             if (u.contains("accent") && u["accent"].is_array() && u["accent"].size() == 3) {
-                float a[3]; for (int i = 0; i < 3; ++i) a[i] = u["accent"][i].get<float>();
+                float a[3]; for (int i = 0; i < 3; ++i) a[i] = u["accent"].at(i).get<float>();
                 if (std::abs(a[0] - 240 / 255.f) + std::abs(a[1] - 125 / 255.f) + std::abs(a[2] - 31 / 255.f) > 0.02f)
                     look.dark.c["accent"] = look.light.c["accent"] = c4dui::Col{a[0], a[1], a[2], 1};
             }
@@ -463,8 +463,7 @@ void App::screenshot() {
     std::vector<uint8_t> px((size_t)t.w * t.h * 4);
     glGetTextureImage(t.display, 0, GL_RGBA, GL_UNSIGNED_BYTE, (GLsizei)px.size(), px.data());
     std::string path = u8str(u8path(defaultRenderFolder()) / ("viewport_" + timestamp() + ".png"));
-    stbi_write_png(path.c_str(), t.w, t.h, 4, px.data(), t.w * 4);
-    log("Viewport saved: " + path);
+    log(stbi_write_png(path.c_str(), t.w, t.h, 4, px.data(), t.w * 4) ? "Viewport saved: " + path : "Could not write " + path);
 }
 
 // ------------------------------------------------------------------ undo

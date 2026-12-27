@@ -71,6 +71,13 @@ static void writeReport(const std::string& title, CONTEXT* ctx) {
 [[noreturn]] __attribute__((noinline, used)) static void kernelFaultThrow() {
     throw Standard_Failure("geometry kernel fault (access violation) - the operation was abandoned");
 }
+static std::atomic<unsigned long long> s_ownAt{0};
+// the same for our own code, which is compiled with -fnon-call-exceptions: the operation fails, the design stays open
+[[noreturn]] __attribute__((noinline, used)) static void ownFaultThrow() {
+    const unsigned long long at = s_ownAt.load();
+    throw std::runtime_error(strf("internal fault at 4DCASE.exe+0x%llx: the operation was abandoned. Please report it", at));
+}
+static bool ownModule(DWORD64 addr) { DWORD64 base = 0; moduleOf(addr, &base); return base && base == (DWORD64)GetModuleHandleW(nullptr); }
 
 static bool recoverableModule(DWORD64 addr) {
     DWORD64 base = 0; std::string m = moduleOf(addr, &base);
@@ -86,11 +93,18 @@ static LONG CALLBACK onFault(EXCEPTION_POINTERS* ep) {
     default: return EXCEPTION_CONTINUE_SEARCH;
     }
     if (s_depth.load() <= 0) return EXCEPTION_CONTINUE_SEARCH;
-    if (!recoverableModule((DWORD64)ep->ExceptionRecord->ExceptionAddress)) return EXCEPTION_CONTINUE_SEARCH;
+    // a call through a broken pointer of the kernel lands outside every module; the address it came from is on top of the stack
+    CONTEXT* c = ep->ContextRecord; DWORD64 none = 0; bool wild = false, own = false;
+    if (moduleOf((DWORD64)ep->ExceptionRecord->ExceptionAddress, &none) == "?" && c->Rip == (DWORD64)ep->ExceptionRecord->ExceptionAddress) {
+        MEMORY_BASIC_INFORMATION mi{};
+        if (!VirtualQuery((void*)c->Rsp, &mi, sizeof mi) || mi.State != MEM_COMMIT || !recoverableModule(*(DWORD64*)c->Rsp)) return EXCEPTION_CONTINUE_SEARCH;
+        wild = true;
+    } else if (ownModule((DWORD64)ep->ExceptionRecord->ExceptionAddress)) own = true;
+    else if (!recoverableModule((DWORD64)ep->ExceptionRecord->ExceptionAddress)) return EXCEPTION_CONTINUE_SEARCH;
+    if (own) s_ownAt = (DWORD64)ep->ExceptionRecord->ExceptionAddress - (DWORD64)GetModuleHandleW(nullptr);
     if (s_faults.fetch_add(1) >= 500) return EXCEPTION_CONTINUE_SEARCH;    // runaway: let the crash report catch it
-    CONTEXT* c = ep->ContextRecord;
-    c->Rsp -= 8; *(DWORD64*)c->Rsp = c->Rip;                                // looks like a call made at the faulting point
-    c->Rip = (DWORD64)&kernelFaultThrow;
+    if (!wild) { c->Rsp -= 8; *(DWORD64*)c->Rsp = c->Rip + (own ? 1 : 0); }   // looks like a call made at the faulting point (+ 1: the unwinder looks one byte before the return address)
+    c->Rip = own ? (DWORD64)&ownFaultThrow : (DWORD64)&kernelFaultThrow;
     return EXCEPTION_CONTINUE_EXECUTION;
 }
 

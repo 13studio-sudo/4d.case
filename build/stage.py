@@ -30,7 +30,7 @@ while todo:
 for p in dlls.values():
     t = J(binv, os.path.basename(p))
     if not os.path.exists(t) or os.path.getsize(t) != os.path.getsize(p): shutil.copy2(p, t)
-no = shutil.ignore_patterns('__pycache__', '*.pyc', 'handoff', 'history')
+no = shutil.ignore_patterns('__pycache__', '*.pyc', 'handoff', 'history', 'DEVELOPER.md', 'STRUCTURE.md')   # the last two are notes for the programmer with old paths
 for d in dirs:
     if os.path.isdir(J(src, d)): shutil.copytree(J(src, d), J(out, d), ignore=no, dirs_exist_ok=True)
 for f in ('VERSION', 'README.md', 'CHANGELOG.md', 'CREDITS.md', 'LICENSE'):

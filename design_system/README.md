@@ -1,6 +1,6 @@
 # 4D CASE design system
 
-Version 0.2.3, 26 December 2026. One set of rules for the four apps, the website, the readme files, the thumbnails and the films.
+Version 0.2.4, 26 December 2026. One set of rules for the four apps, the website, the readme files, the thumbnails and the films.
 Change it here first. The next version of the suite (X2) then takes the change over everywhere.
 
 ## What is in here

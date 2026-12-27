@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.20)
 file(READ "${CMAKE_CURRENT_LIST_DIR}/VERSION" CR_VER)   # the version comes from the VERSION file
 string(STRIP "${CR_VER}" CR_VER)
 project(4DCASE_RENDERING VERSION ${CR_VER} LANGUAGES C CXX RC)
+add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include \"${CMAKE_CURRENT_SOURCE_DIR}/src/JsonCheck.h\">")   # a failed check of nlohmann/json throws instead of ending the program
 # no build-machine paths in the binaries (__FILE__ in asserts of header-only libraries)
 add_compile_options(-fmacro-prefix-map=${CMAKE_SOURCE_DIR}/= -ffile-prefix-map=${CMAKE_SOURCE_DIR}/=)
 

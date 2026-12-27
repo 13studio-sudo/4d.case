@@ -81,7 +81,7 @@ json App::apiStatus() {
 void App::snapDone(bool ok) {
     if (!snapReq_) return;
     json reply = ok ? json{{"result", {{"saved", snapPath_}}}} : json{{"error", {{"code", -32000}, {"message", "could not write " + snapPath_}}}};
-    api_.answer(snapReq_, reply.dump());
+    api_.answer(snapReq_, reply.dump(-1, ' ', false, json::error_handler_t::replace));
     snapReq_.reset();
     snapPath_.clear();
 }
@@ -137,7 +137,8 @@ void App::apiPump() {
                 preflightInteractive_ = true;
                 json lines = json::array();
                 for (size_t i = std::min(before, log_.size()); i < log_.size(); ++i) lines.push_back(log_[i].text);
-                reply["result"] = {{"done", line}, {"log", lines}};
+                reply["result"] = {{"done", line}, {"log", lines}, {"ok", commandFault_.empty()}};
+                if (!commandFault_.empty()) { reply["result"].erase("done"); reply["result"]["error"] = commandFault_; }
             } else throw std::runtime_error("unknown method '" + m + "' (try help)");
         } catch (std::exception& e) {
             reply = {{"error", {{"code", -32000}, {"message", e.what()}}}};
@@ -146,7 +147,7 @@ void App::apiPump() {
         bool ok = !reply.contains("error");
         // an offscreen film copy sends thousands of calls: they stay out of the person's MCP call log
         if (!offscreen) cfdLogCall("API 127.0.0.1:47420", m, p.dump(), ok, ms, ok ? "" : reply["error"].value("message", ""));
-        api_.answer(r, reply.dump());
+        api_.answer(r, reply.dump(-1, ' ', false, json::error_handler_t::replace));
         mcpReadAt_ = -100;   // show the call right away
     }
 }

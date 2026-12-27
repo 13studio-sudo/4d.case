@@ -4,6 +4,7 @@ cmake_minimum_required(VERSION 3.20)
 file(READ "${CMAKE_CURRENT_LIST_DIR}/VERSION" HUB_VER)   # the version comes from the VERSION file
 string(STRIP "${HUB_VER}" HUB_VER)
 project(4DCASE_HUB VERSION ${HUB_VER} LANGUAGES C CXX RC)
+add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include \"${CMAKE_CURRENT_SOURCE_DIR}/src/JsonCheck.h\">")   # a failed check of nlohmann/json throws instead of ending the program
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(NOT CMAKE_BUILD_TYPE)

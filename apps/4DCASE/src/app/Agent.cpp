@@ -21,7 +21,7 @@ bool isAgentReadOnly(const std::string& m) {
         "body.list", "sketch.get", "sketch.profiles", "select.get", "tool.list", "timeline.branches", "doc.list", "loop.status", "events.poll",
         "agent.ask", "agent.plan", "agent.status", "agent.send", "agent.say", "agent.inbox", "agent.pick", "test.start", "test.stop", "test.status", "test.chapter", "param.list",
         "log", "view.fit", "view.home", "view.set", "view.persp", "select", "select.clear", "feature.rename", "body.props", "body.visible", "body.group", "body.rename", "tips.show", "tips.hide", "ui.present", "ui.rects", "view.project", "view.orbit", "view.frame",
-        "canvas.visible", "drive.start", "drive.end", "drive.release", "drive.pause", "drive.run", "drive.status"};
+        "canvas.visible", "app.perf", "group.list", "group.tree", "analyze.continuity", "asm.get", "asm.values", "asm.point", "asm.check", "asm.gap", "asm.screws", "part.walls", "view.lock", "view.origin", "view.analysis", "drive.start", "drive.end", "drive.release", "drive.pause", "drive.run", "drive.status"};
     return ro.count(m) > 0;
 }
 
