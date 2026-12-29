@@ -1,8 +1,8 @@
 cff-version: 1.2.0
 message: "If you use this software, please cite it."
 title: "4D CASE HYBRID X"
-version: 0.2.14
-date-released: 2026-12-27
+version: 0.2.16
+date-released: 2026-12-29
 license: MIT
 authors:
   - name: "13STUDIO"

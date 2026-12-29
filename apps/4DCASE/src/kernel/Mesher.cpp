@@ -2,6 +2,7 @@
 #include "core/Log.h"
 #include "core/Settings.h"
 #include "core/Util.h"
+#include "core/Work.h"
 #include <cmath>
 #include <atomic>
 #include <thread>
@@ -314,11 +315,34 @@ void ensureMeshes(std::vector<Body>& bodies) {
         if (free) { taken.insert(k.begin(), k.end()); own.push_back(b); } }
     std::sort(own.begin(), own.end(), [](const Body* a, const Body* b) { return a->topo().faces.Extent() > b->topo().faces.Extent(); });
     Activity a(strf("Meshing %d parts", (int)own.size()));
-    std::vector<std::shared_ptr<MeshData>> done(own.size()); std::atomic<size_t> nx{0}; std::vector<std::thread> th; const float q = quality;
+    std::vector<std::shared_ptr<MeshData>> done(own.size()); std::atomic<size_t> nx{0}, nd{0}; std::vector<std::thread> th; const float q = quality;
     const int nt = std::max(2, std::min(8, (int)std::thread::hardware_concurrency() / 2));
-    for (int k = 0; k < nt; k++) th.emplace_back([&] { for (;;) { size_t i = nx++; if (i >= own.size()) break; try { auto m = std::make_shared<MeshData>(); const TopoMaps& t = own[i]->topo(); meshInto(*m, own[i]->shape, t.faces, t.edges, t.verts, q, own[i]->name.c_str(), true); done[i] = m; } catch (...) {} } });      // no answer: the single pass tries again
+    for (int k = 0; k < nt; k++) th.emplace_back([&] { for (;;) { size_t i = nx++; if (i >= own.size() || work::stopped()) break; work::Item line("Meshing " + own[i]->name); try { auto m = std::make_shared<MeshData>(); const TopoMaps& t = own[i]->topo(); meshInto(*m, own[i]->shape, t.faces, t.edges, t.verts, q, own[i]->name.c_str(), true); done[i] = m; } catch (...) { line.fail("tried again"); }
+        const size_t d = ++nd; work::step(strf("Meshing part %d of %d", (int)d, (int)own.size()), 0.70f + 0.28f * d / own.size()); } });      // no answer: the single pass tries again
     for (auto& t : th) t.join();
     for (size_t i = 0; i < own.size(); i++) if (done[i]) { own[i]->mesh = done[i]; memo[own[i]->shape.TShape().get()] = {own[i]->shape, done[i], own[i]->maps, ++tick}; }
+}
+
+std::vector<ReadyMesh> meshBeside(const std::vector<std::pair<TopoDS_Shape, std::string>>& shapes, double q) {
+    std::vector<Body> v; std::unordered_set<const void*> taken; std::vector<size_t> own;
+    for (auto& s : shapes) { Body b; b.shape = s.first; b.name = s.second; v.push_back(b); }
+    for (size_t i = 0; i < v.size(); i++) {      // bodies that share faces or edges are left to the single pass (ensureMesh)
+        const TopoMaps& t = v[i].topo(); bool free = true;
+        for (auto* m : {&t.faces, &t.edges}) for (int k = 1; k <= m->Extent(); k++) free = taken.insert((*m)(k).TShape().get()).second && free;
+        if (free) own.push_back(i);
+    }
+    std::sort(own.begin(), own.end(), [&](size_t a, size_t b) { return v[a].topo().faces.Extent() > v[b].topo().faces.Extent(); });
+    work::many(own.size(), [&](size_t k) {
+        Body& b = v[own[k]]; const TopoMaps& t = b.topo(); work::Item line("Meshing " + b.name);
+        try { auto m = std::make_shared<MeshData>(); meshInto(*m, b.shape, t.faces, t.edges, t.verts, q, b.name.c_str(), true); b.mesh = m; } catch (...) { line.fail("tried again when it is shown"); }      // no answer: the single pass tries again
+    }, "Meshing part", 0.70f, 1.f);
+    std::vector<ReadyMesh> r; for (size_t i : own) if (v[i].mesh) r.push_back({v[i].shape, v[i].mesh, v[i].maps});
+    return r;
+}
+void adoptMeshes(const std::vector<ReadyMesh>& v, double q) {
+    if (quality != (float)S().meshQuality) { memo.clear(); quality = (float)S().meshQuality; }
+    if (quality != (float)q) return;      // the display quality was changed meanwhile
+    for (auto& m : v) memo[m.shape.TShape().get()] = {m.shape, m.mesh, m.maps, ++tick};
 }
 
 void ensureMesh(Body& b) {

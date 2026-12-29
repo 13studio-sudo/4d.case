@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.6 (29 December 2026)
+
+- The box that opens with a file lists everything it does, line by line: reading, each part checked, each step built, each part meshed, with OK or FAILED and the time. A ring turns while it works. The list can be scrolled, also while the file opens, and stays until you close it.
+- `.case` designs open the same way: the window keeps answering while the steps are built, and Cancel stops between two steps.
+- The origin planes, axes and point follow the size of the model. Around a small part they were many times larger than the part and covered it.
+- Zoom to fit works for parts smaller than 2 mm.
+- New command `work.log`: the lines of that list.
+
+## 0.2.5 (29 December 2026)
+
+- Opening a large STEP, IGES, BREP, STL, OBJ, FBX or Blender file no longer freezes the window. A box shows the step, the time and a bar, and Cancel stops it: the design stays as it was. Before, Windows said "not responding" until the file was open.
+- STEP: the parts of a large file are checked in several threads. A file of 369 MB with 200 parts opens in about 85 seconds instead of about 110 on the PC it was tested on.
+- New commands `work.state` and `work.cancel`: how far the opening of a file is, and stop it. They answer while the file is being read.
+
 ## 0.2.4 (26 December 2026)
 
 A test sent wrong and missing values to every command. What it found is repaired:

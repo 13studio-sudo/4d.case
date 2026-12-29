@@ -2,7 +2,7 @@
 
 **A photographic studio for vehicle designers: light the vehicle, dress it in real materials and render it, path traced in real time.**
 
-4D CASE RENDERING 0.2.4 · Windows 10 / 11 (64-bit) · Part of 4D CASE HYBRID X by 13STUDIO
+4D CASE RENDERING 0.2.6 · Windows 10 / 11 (64-bit) · Part of 4D CASE HYBRID X by 13STUDIO
 
 ## Overview
 

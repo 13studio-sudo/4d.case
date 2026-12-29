@@ -1490,6 +1490,51 @@ static gp_Trsf importRotation(const json& p) {
     return r;
 }
 
+// the same data with the same placing gives the same shape object again: parts made from an import stay in the memo of exPart
+static std::map<std::string, TopoDS_Shape> importMemo;
+std::string importKey(const json& p, const std::string& blob) { return hash2("import|" + p.dump() + "|" + hash2(blob)); }
+TopoDS_Shape importShape(const json& p, const std::string& blob) {
+    TopoDS_Shape s; std::istringstream is(blob); BRep_Builder bb;
+    BRepTools::Read(s, is, bb);
+    if (s.IsNull()) throw std::runtime_error("bad shape data");
+    gp_Trsf r = importRotation(p); double sc = jget(p, "scale", 1.0);
+    if (r.Form() != gp_Identity || sc != 1) {
+        gp_Trsf k; k.SetScale(gp::Origin(), sc);
+        s = xformCopy(s, k * r);
+    }
+    return s;
+}
+void adoptImport(const std::string& key, const TopoDS_Shape& s) { if (importMemo.size() > 40) importMemo.clear(); importMemo[key] = s; }
+// the bodies an import gives: shape and name of each
+std::vector<std::pair<TopoDS_Shape, std::string>> importBodies(const json& p, const TopoDS_Shape& s) {
+    std::string nm = jget(p, "name", std::string("Import"));
+    // pieces: solids, then shells outside any solid, then faces outside any shell (surface bodies are kept)
+    auto pieces = [](const TopoDS_Shape& x) {
+        std::vector<TopoDS_Shape> v = solidsOf(x);
+        size_t ns = v.size();
+        for (TopExp_Explorer ex(x, TopAbs_SHELL, TopAbs_SOLID); ex.More(); ex.Next()) v.push_back(ex.Current());
+        for (TopExp_Explorer ex(x, TopAbs_FACE, TopAbs_SHELL); ex.More(); ex.Next()) v.push_back(ex.Current());
+        return std::make_pair(v, ns);
+    };
+    std::vector<std::pair<TopoDS_Shape, std::string>> out;
+    json names = p.value("names", json());
+    if (names.is_array() && !names.empty() && s.ShapeType() == TopAbs_COMPOUND) {   // named STEP parts
+        size_t i = 0;
+        for (TopoDS_Iterator it(s); it.More(); it.Next(), i++) {
+            std::string pn = i < names.size() && names[i].is_string() ? names[i].get<std::string>() : nm + strf(" %d", (int)i + 1);
+            auto pr = pieces(it.Value()); auto& pc = pr.first;
+            if (jget(p, "whole", false) && pc.size() > 1 && pr.second == pc.size()) { out.push_back({it.Value(), pn}); continue; }   // one named part of several solids (a blade row, a bolt circle) stays one body
+            for (size_t j = 0; j < pc.size(); j++) out.push_back({pc[j], pc.size() > 1 ? pn + strf(" %d", (int)j + 1) : pn});
+        }
+    } else {
+        auto pc = pieces(s);
+        for (size_t j = 0; j < pc.first.size(); j++)
+            out.push_back({pc.first[j], j < pc.second ? nm + strf(" %d", (int)j + 1) : nm + strf(" surface %d", (int)(j - pc.second) + 1)});
+    }
+    if (out.size() > 1 && jget(p, "split", true)) return out;
+    return {{s, out.size() == 1 && names.is_array() && !names.empty() ? out[0].second : nm}};
+}
+
 static void exImport(Document& doc, ModelState& st, Feature& f) {
     std::string key = jget(f.p, "blob", std::string());
     auto it = doc.blobs.find(key);
@@ -1517,48 +1562,10 @@ static void exImport(Document& doc, ModelState& st, Feature& f) {
         st.bodies.push_back(b);
         return;
     }
-    // the same data with the same placing gives the same shape object again: parts made from an import stay in the memo of exPart
-    static std::map<std::string, TopoDS_Shape> memo; std::string mk = hash2("import|" + f.p.dump() + "|" + hash2(it->second));
-    TopoDS_Shape s; auto im = memo.find(mk);
-    if (im != memo.end()) s = im->second;
-    else {
-        std::istringstream is(it->second); BRep_Builder bb;
-        BRepTools::Read(s, is, bb);
-        if (s.IsNull()) throw std::runtime_error("bad shape data");
-        gp_Trsf r = importRotation(f.p); double sc = jget(f.p, "scale", 1.0);
-        if (r.Form() != gp_Identity || sc != 1) {
-            gp_Trsf k; k.SetScale(gp::Origin(), sc);
-            s = xformCopy(s, k * r);
-        }
-        if (memo.size() > 40) memo.clear();
-        memo[mk] = s;
-    }
-    std::string nm = jget(f.p, "name", std::string("Import"));
-    // pieces: solids, then shells outside any solid, then faces outside any shell (surface bodies are kept)
-    auto pieces = [](const TopoDS_Shape& x) {
-        std::vector<TopoDS_Shape> v = solidsOf(x);
-        size_t ns = v.size();
-        for (TopExp_Explorer ex(x, TopAbs_SHELL, TopAbs_SOLID); ex.More(); ex.Next()) v.push_back(ex.Current());
-        for (TopExp_Explorer ex(x, TopAbs_FACE, TopAbs_SHELL); ex.More(); ex.Next()) v.push_back(ex.Current());
-        return std::make_pair(v, ns);
-    };
-    std::vector<std::pair<TopoDS_Shape, std::string>> out;
-    json names = f.p.value("names", json());
-    if (names.is_array() && !names.empty() && s.ShapeType() == TopAbs_COMPOUND) {   // named STEP parts
-        size_t i = 0;
-        for (TopoDS_Iterator it(s); it.More(); it.Next(), i++) {
-            std::string pn = i < names.size() && names[i].is_string() ? names[i].get<std::string>() : nm + strf(" %d", (int)i + 1);
-            auto pr = pieces(it.Value()); auto& pc = pr.first;
-            if (jget(f.p, "whole", false) && pc.size() > 1 && pr.second == pc.size()) { out.push_back({it.Value(), pn}); continue; }   // one named part of several solids (a blade row, a bolt circle) stays one body
-            for (size_t j = 0; j < pc.size(); j++) out.push_back({pc[j], pc.size() > 1 ? pn + strf(" %d", (int)j + 1) : pn});
-        }
-    } else {
-        auto pc = pieces(s);
-        for (size_t j = 0; j < pc.first.size(); j++)
-            out.push_back({pc.first[j], j < pc.second ? nm + strf(" %d", (int)j + 1) : nm + strf(" surface %d", (int)(j - pc.second) + 1)});
-    }
-    if (out.size() > 1 && jget(f.p, "split", true)) { int k = 0; for (auto& o : out) newBody(st, doc, f, k++, o.first, o.second); }
-    else newBody(st, doc, f, 0, s, out.size() == 1 && names.is_array() && !names.empty() ? out[0].second : nm);
+    const std::string mk = importKey(f.p, it->second);
+    TopoDS_Shape s; auto im = importMemo.find(mk);
+    if (im != importMemo.end()) s = im->second; else { s = importShape(f.p, it->second); adoptImport(mk, s); }
+    int k = 0; for (auto& o : importBodies(f.p, s)) newBody(st, doc, f, k++, o.first, o.second);
     int n = 0; for (auto& b : st.bodies) if (b.ownerFeature == f.id && !b.shape.IsNull()) lasting[b.shape.TShape().get()] = mk + strf(":%d", n++);
 }
 

@@ -18,11 +18,11 @@ static void hole(App& app) { ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetI
 
 static void fileMenu(App& app) {
     if (ImGui::MenuItem("New Design", appKey("app.new").c_str())) app.newTab();
-    if (ImGui::MenuItem("Open...", appKey("app.open").c_str())) { std::string p = plat::openDialog("4D CASE design|*.case", "Open design"); if (!p.empty()) app.openInteractive(p); }
+    if (ImGui::MenuItem("Open...", appKey("app.open").c_str())) { std::string p = plat::openDialog("4D CASE design|*.case", "Open design"); if (!p.empty()) { App* a = &app; app.deferred.push_back([a, p] { a->openInteractive(p); }); } }
     if (ImGui::MenuItem("Save", appKey("app.save").c_str())) app.saveDoc(false);
     if (ImGui::MenuItem("Save As...", appKey("app.saveAs").c_str())) app.saveDoc(true);
     ImGui::Separator();
-    if (ImGui::MenuItem("Import 3D / 2D...")) { std::string p = plat::openDialog(io::importFilter(), "Import"); if (!p.empty()) app.importInteractive(p); }
+    if (ImGui::MenuItem("Import 3D / 2D...")) { std::string p = plat::openDialog(io::importFilter(), "Import"); if (!p.empty()) { App* a = &app; app.deferred.push_back([a, p] { a->importInteractive(p); }); } }
     if (ImGui::BeginMenu("Export")) {
         auto ex = [&](const char* label, const char* ext, bool sel) {
             if (ImGui::MenuItem(label)) { std::string p = plat::saveDialog(std::string(label) + "|*." + ext, app.doc().name + "." + ext, "Export"); if (!p.empty()) app.exportFile(p, sel); }

@@ -77,6 +77,13 @@ public:
     static ImportOpts defaultImportOpts(const std::string& ext);
     bool importFile(const std::string& path);                        // last-used options, no pop-out (API / scripts)
     bool importFile(const std::string& path, const ImportOpts& o);
+    // runs job in a worker thread while the window goes on drawing behind a box with the progress and Cancel. False: canceled or failed (err).
+    // The job may not touch the design, the settings or the renderer. Inside a frame (a button) use deferred first, or it runs without the box.
+    bool besideWindow(const std::string& title, const std::function<void()>& job, std::string& err);
+    bool besideNow = false;
+    std::string openTitle;
+    bool openLog = false;                 // the list of the last opening stays on screen until the person closes it (not for files opened by script)
+    bool byScript = false;                // a command from the local server is being carried out
     void importInteractive(const std::string& path);                 // pop-out with options first (UI)
     void openInteractive(const std::string& path);                   // .case → open + orientation pop-out; others → import
     bool exportFile(const std::string& path, bool selectionOnly = false);

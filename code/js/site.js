@@ -200,8 +200,6 @@
     ar.addEventListener("input", function () { at.to(ar.value / 1000); });
   }
 
-  /* social icons open in a window of their own; without script or on a phone the link opens a new tab */
-
   $$(".fgal").forEach(function (g) {
     var cap = $(".g-cap", g), bs = $$(".g-line button", g);
     bs.forEach(function (b) {

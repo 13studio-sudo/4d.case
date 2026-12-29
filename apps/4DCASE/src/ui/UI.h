@@ -55,6 +55,7 @@ bool cutStyleCombo();                          // cut faces of section views: pl
 void makeWindow(App& app);                     // INSPECT > Production Check: thin walls, screws, interference at rest and in motion
 void drawingDialog(App& app);
 void modals(App& app);
+void busyWindow(App& app);   // progress of long work beside the window
 void welcome(App& app);
 float historyHeight();               // default (slim) HISTORY panel height              // tutorial pages
 void dockLayout(App& app, unsigned dockId, bool reset);

@@ -194,7 +194,7 @@ void poll(App& app) {
             continue;
         }
         for (auto& f : file(p)) {
-            if (app.importFile(f)) Log::info("McMaster-Carr: inserted %s", fileStem(f).c_str());
+            App* a = &app; app.deferred.push_back([a, f] { if (a->importFile(f)) Log::info("McMaster-Carr: inserted %s", fileStem(f).c_str()); });
         }
         s_seen.erase(p);
         items(true);

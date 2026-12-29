@@ -97,6 +97,7 @@ public:
     bool load(const std::string& path, std::string* err = nullptr);
 
     std::string addBlob(const std::string& prefix, const std::string& data);
+    static std::string blobKey(const std::string& prefix, const std::string& data);   // the name addBlob gives this data
     int bodyIdFor(int fid, int k) const { return fid * 100 + k; }
 
     const std::vector<ModelState>& states() const { return cache; }   // the model after every feature (0 = empty)

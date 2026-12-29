@@ -76,7 +76,7 @@ A simulation on a coarse mesh is a hint, not an answer, and it does not replace 
 
 ## Tested and not tested
 
-| Apps 0.2.4 | |
+| Apps 0.2.6 | |
 |---|---|
 | Tested | The build from a clean copy, on a PC with the compiler. The work folder rule in all four apps. Wrong and missing values for every command of 4D CASE and RENDERING, and broken lines on all four MCP servers: none ended a program (version 0.2.4). The motorBike tutorial of OpenFOAM in 4D CASE CFD (version 0.2.0, simpleFoam, 500 iterations): Cd 0.418, Cl 0.066, Cm 0.156, against 0.416, 0.066 and 0.151 in the reference. Two real runs in 4D CASE CFD (version 0.2.3): a steady part followed by a part in time (LES), and a run in time that was stopped and resumed. A real open source model, Qwen3 8B in Ollama 0.40.26 on a graphics card with 8 GB: small steps work (a box with a hole, 10 of 10, 3 to 20 seconds for each request). |
 | Not tested yet | The first download of the compiler. The benchmark with 20 million cells. Display scales other than 100%. |

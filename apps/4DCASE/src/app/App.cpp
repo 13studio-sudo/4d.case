@@ -16,6 +16,10 @@
 #include "core/Orient.h"
 #include "core/Crash.h"
 #include "core/Util.h"
+#include "core/Work.h"
+#include <atomic>
+#include <thread>
+#include <chrono>
 #include "rec/Recorder.h"
 #include "api/Api.h"
 #include "app/Agent.h"
@@ -227,21 +231,21 @@ static void livePicture(unsigned src, int w, int h) {
 static const char* frameIn = "";   // the part of the window that is being drawn: named in the log when a frame fails
 static const char* frameName() { return frameIn; }
 void App::frame() {
-    if (!filmPx) {
+    if (!filmPx && !besideNow) {
     frameIn = "requests";
-    processRequests();
+    byScript = true; processRequests(); byScript = false;
     pollProcesses();
     agent().poll(*this);
     testrec::poll();
     drive::tick(*this);
     }
-    for (auto& f : plat::droppedFiles()) {
+    if (!besideNow) for (auto& f : plat::droppedFiles()) {
         // a picture dropped on the AGENT panel is attached to the next message
         if (agentPanelHovered && agent().attachFile(f)) continue;
         openInteractive(f);
     }
     if (pendingLayoutReset) { pendingLayoutReset(); pendingLayoutReset = nullptr; }
-    { auto d = std::move(deferred); deferred.clear(); for (auto& f : d) f(); }
+    if (!besideNow) { auto d = std::move(deferred); deferred.clear(); for (auto& f : d) f(); }
 
     frameIn = "new frame";
     ImGui_ImplOpenGL3_NewFrame();
@@ -255,7 +259,7 @@ void App::frame() {
 
     for (auto& t : tabs) t->cam.update(frameTime);
     applyCamLock();
-    mcm::poll(*this);
+    if (!besideNow) mcm::poll(*this);
     handleShortcuts();
 
     frameIn = "titleBar"; ui::titleBar(*this);
@@ -305,7 +309,7 @@ void App::frame() {
     frameIn = "materialsWindow"; if (showMaterials) ui::materialsWindow(*this);
     frameIn = "drawingDialog"; if (showDrawingDlg) ui::drawingDialog(*this);
     frameIn = "welcome"; ui::welcome(*this);
-    frameIn = "modals"; ui::modals(*this);
+    frameIn = "modals"; if (besideNow || (openLog && modals.empty())) ui::busyWindow(*this); else ui::modals(*this);
     if (!showSettings) capturingKey = false;   // Settings > Keyboard closed while waiting for a key
     if (showDemo) ImGui::ShowDemoWindow(&showDemo);
 
@@ -410,7 +414,7 @@ std::string toolHotkeyLabel(const ToolDef& d) {
 
 void App::handleShortcuts() {
     ImGuiIO& io = ImGui::GetIO();
-    if (io.WantTextInput || !modals.empty() || (showWelcome && welcomeFocused) || capturingKey) return;
+    if (besideNow || io.WantTextInput || !modals.empty() || (showWelcome && welcomeFocused) || capturingKey) return;
     auto K = [](const char* id) { return keyMatches(appKey(id)); };
     bool redoAlias = !S().keymap.count("app.redo") && keyMatches("Ctrl+Shift+Z");      // second default, until remapped
     bool cmdAlias = !S().keymap.count("app.command") && keyMatches("/");
@@ -419,7 +423,7 @@ void App::handleShortcuts() {
     if (K("app.save")) { saveDoc(false); return; }
     if (K("app.saveAs")) { saveDoc(true); return; }
     if (K("app.new")) { newTab(); return; }
-    if (K("app.open")) { std::string p = plat::openDialog("4D CASE design|*.case|All supported|*.case;*.step;*.stp;*.iges;*.igs;*.stl;*.obj;*.fbx;*.blend;*.dxf;*.dwg", "Open"); if (!p.empty()) openInteractive(p); return; }
+    if (K("app.open")) { std::string p = plat::openDialog("4D CASE design|*.case|All supported|*.case;*.step;*.stp;*.iges;*.igs;*.stl;*.obj;*.fbx;*.blend;*.dxf;*.dwg", "Open"); if (!p.empty()) deferred.push_back([this, p] { openInteractive(p); }); return; }
     if (K("app.close")) { closeTab(active); return; }
     if (K("app.fullscreen")) { plat::setFullscreen(!plat::isFullscreen()); return; }
     if (K("app.record")) { if (Recorder::active()) Recorder::stop(); else Recorder::start(Paths::videos()); return; }
@@ -537,8 +541,23 @@ bool App::openFile(const std::string& path) {
     for (size_t i = 0; i < tabs.size(); i++) if (tabs[i]->doc->path == path) { active = (int)i; return true; }
     auto t = std::make_unique<DocTab>();
     t->doc = std::make_unique<Document>();
-    std::string err;
-    if (!t->doc->load(path, &err)) { Log::error("Open %s: %s", path.c_str(), err.c_str()); return false; }
+    std::string err, failed; const double t0 = nowSec();
+    // The file is read, built and meshed beside the window. The window shows an empty design of that name meanwhile: it never touches the
+    // shapes, meshes and parameters the worker is making
+    if (tool) endTool(false);
+    const int before = active; auto wait = std::make_unique<DocTab>(); wait->doc = std::make_unique<Document>(); wait->doc->name = fileStem(path); wait->cam.persp = S().perspective; homeView(wait->cam, false);
+    tabs.push_back(std::move(wait)); active = (int)tabs.size() - 1;
+    Document* d = t->doc.get(); bool ok = false;
+    const bool ran = besideWindow("OPENING " + fileName(path), [&] {
+        if (!d->load(path, &err)) return;
+        ModelState& st = const_cast<ModelState&>(d->state()); if (work::stopped()) return;
+        ensureMeshes(st.bodies);
+        for (auto& b : st.bodies) if (b.visible && !b.meshOnly && !b.mesh && !work::stopped()) { work::Item line("Meshing " + b.name); work::step("Meshing " + b.name, 0.98f); ensureMesh(b); }
+        ok = true;
+    }, failed);
+    tabs.pop_back(); active = std::clamp(before, 0, (int)tabs.size() - 1);
+    if (failed == "canceled") { Log::info("Opening %s canceled", path.c_str()); return false; }
+    if (!ran || !ok) { if (err.empty()) err = failed.empty() ? "cannot open the file" : failed; if (!ran) work::add("Opening " + fileName(path), false, err); Log::error("Open %s: %s", path.c_str(), err.c_str()); return false; }
     t->cam.persp = S().perspective;
     // replace a pristine untitled tab
     if (tabs.size() == 1 && tabs[0]->doc->feats().empty() && !tabs[0]->doc->dirty && tabs[0]->doc->path.empty()) tabs.clear();
@@ -547,7 +566,8 @@ bool App::openFile(const std::string& path) {
     homeView(tab().cam, false);
     doc().state();
     fitView(false);
-    Log::info("Opened %s", path.c_str());
+    work::add(strf("Opened: %d bodies, %d steps", (int)doc().state().bodies.size(), (int)doc().feats().size()));
+    Log::info("Opened %s in %.1f s", path.c_str(), nowSec() - t0);
     return true;
 }
 
@@ -635,7 +655,7 @@ void App::importInteractive(const std::string& path) {
         if (b != 0) return;
         S().importPrefs[e + ".up"] = std::string(1, o->fileUp);
         if (mesh) S().importPrefs[e + ".units"] = o->units;
-        importFile(path, *o);
+        auto opt = *o; deferred.push_back([this, path, opt] { importFile(path, opt); });      // not inside this frame: the box with the progress needs frames of its own
     }, [this, o, mesh, scene] {
         ImGui::TextDisabled("This design is %c up", upAxis());
         ImGui::Spacing();
@@ -668,6 +688,22 @@ void App::openInteractive(const std::string& path) {
     });
 }
 
+bool App::besideWindow(const std::string& title, const std::function<void()>& job, std::string& err) {
+    ImGuiContext* g = ImGui::GetCurrentContext();
+    if (besideNow || filmPx || !g || g->WithinFrameScope) return Crash::guard(title.c_str(), job, &err);
+    work::begin(title); besideNow = true; openLog = !byScript; openTitle = title;
+    std::atomic<bool> done{false}; bool ok = false;
+    std::thread th([&] { ok = Crash::guard(title.c_str(), job, &err); done = true; plat::wake(); });
+    while (!done) {
+        if (!plat::pump(true, 40)) { work::stop(); std::this_thread::sleep_for(std::chrono::milliseconds(20)); }      // the window is being closed: stop first, the main loop does the rest
+        if (!Crash::guard("frame", [&] { frame(); })) std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    th.join(); besideNow = false;
+    if (work::stopped()) { ok = false; err = "canceled"; }
+    work::end(); requestRedraw(3);
+    return ok;
+}
+
 bool App::importFile(const std::string& path) { return importFile(path, defaultImportOpts(fileExt(path))); }
 
 bool App::importFile(const std::string& path, const ImportOpts& opt) {
@@ -679,10 +715,32 @@ bool App::importFile(const std::string& path, const ImportOpts& opt) {
         gp_Vec ax = vec(opt.fileUp).Crossed(vec(du));
         rot = {{"axis", {ax.X(), ax.Y(), ax.Z()}}, {"deg", 90.0}};
     }
-    std::string ext = fileExt(path);
+    std::string ext = fileExt(path); const int had = doc().marker();
     double scale = (ext == "stl" || ext == "obj") ? unitScale(opt.units) : 1.0;
-    io::ImportResult r;
-    if (!io::importFile(path, r)) { Log::error("Import %s: %s", fileName(path).c_str(), r.error.c_str()); return false; }
+    // everything slow happens beside the window: reading, checking, the copy for the design, the display meshes. The design is changed afterwards, here
+    struct Solid { std::string blob, key; json p; TopoDS_Shape shape; };
+    io::ImportResult r; std::vector<Solid> solids; std::vector<ReadyMesh> ready; std::string failed; const double quality = S().meshQuality, t0 = nowSec();
+    auto job = [&] {
+        if (!io::importFile(path, r)) { if (r.error.empty()) r.error = "cannot read the file"; return; }
+        if (r.is2D || r.isMesh) return;
+        std::vector<std::pair<TopoDS_Shape, std::string>> bodies; const double t1 = nowSec();
+        for (size_t i = 0; i < r.shapes.size() && !work::stopped(); i++) {
+            work::step("Preparing the design", 0.58f);
+            work::Item line("Preparing the design"); Solid s; s.blob = io::shapeToBlob(r.shapes[i]); if (work::stopped()) return;
+            s.p = {{"blob", Document::blobKey("shape", s.blob)}, {"name", r.names[i]}, {"fmt", ext}, {"rot", rot}, {"scale", scale}};
+            if (i == 0 && !r.partNames.empty()) { s.p["names"] = r.partNames; s.p["whole"] = true; }   // STEP parts: one body each, by name
+            s.key = importKey(s.p, s.blob); s.shape = importShape(s.p, s.blob);
+            for (auto& b : importBodies(s.p, s.shape)) bodies.push_back(b);
+            solids.push_back(std::move(s));
+        }
+        const double t2 = nowSec(); ready = meshBeside(bodies, quality);
+        Log::info("Import: prepared in %.1f s, %d of %d bodies meshed in %.1f s", t2 - t1, (int)ready.size(), (int)bodies.size(), nowSec() - t2);
+    };
+    if (!besideWindow("OPENING " + fileName(path), job, failed)) {
+        if (failed == "canceled") { Log::info("Import of %s canceled", fileName(path).c_str()); return false; }
+        r.error = failed;
+    }
+    if (!r.error.empty()) { if (!failed.empty()) work::add("Opening " + fileName(path), false, r.error); Log::error("Import %s: %s", fileName(path).c_str(), r.error.c_str()); return false; }
     if (r.is2D) {
         if (inSketch()) {
             sketchCheckpoint();
@@ -721,13 +779,17 @@ bool App::importFile(const std::string& path, const ImportOpts& opt) {
         addFeature("import", fileStem(path), {{"blob", key}, {"mesh", true}, {"name", fileStem(path)}, {"fmt", fileExt(path)}, {"rot", rot}, {"scale", scale}});
         Log::info("Imported mesh %s (%zu triangles)", fileName(path).c_str(), r.mesh->idx.size() / 3);
     } else {
-        for (size_t i = 0; i < r.shapes.size(); i++) {
-            std::string key = doc().addBlob("shape", io::shapeToBlob(r.shapes[i]));
-            json fp = {{"blob", key}, {"name", r.names[i]}, {"fmt", fileExt(path)}, {"rot", rot}, {"scale", scale}};
-            if (i == 0 && !r.partNames.empty()) { fp["names"] = r.partNames; fp["whole"] = true; }   // STEP parts: one body each, by name
-            addFeature("import", r.names[i], fp);
+        adoptMeshes(ready, quality);
+        for (size_t i = 0; i < solids.size(); i++) {
+            doc().blobs[solids[i].p["blob"].get<std::string>()] = std::move(solids[i].blob);
+            adoptImport(solids[i].key, solids[i].shape);
+            addFeature("import", r.names[i], solids[i].p);
         }
-        Log::info("Imported %s", fileName(path).c_str());
+        Log::info("Imported %s in %.0f s", fileName(path).c_str(), nowSec() - t0);
+    }
+    {   // the last line of the list: what is in the design now, or why the kernel refused it
+        doc().state(); std::string bad; for (int i = had; i < (int)doc().feats().size(); i++) if (!doc().feats()[i].error.empty()) bad = doc().feats()[i].name + ": " + doc().feats()[i].error;
+        work::add(strf("In the design: %d bodies, %d sketches", (int)doc().state().bodies.size(), (int)doc().state().sketches.size()), bad.empty(), bad);
     }
     fitView();
     return true;

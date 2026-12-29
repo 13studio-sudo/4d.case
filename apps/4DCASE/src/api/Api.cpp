@@ -580,6 +580,9 @@ static std::vector<Entry>& table() {
         if (p.contains("units")) o.units = p["units"].get<std::string>();
         if (!a.importFile(path, o)) throw std::runtime_error("import failed");
         return json("ok"); });
+    add("work.state", "how far the opening of a large file is {on, title, stage, part 0..1, seconds}; answers also while the file is being read", {}, [](App&, const json&) { return json{{"on", false}}; });
+    add("work.log", "the list of the opening box: one line for each step of the last opened file [{text, state: at work | OK | failed | canceled, note, seconds}]", {}, [](App&, const json&) { return json::array(); });
+    add("work.cancel", "stop the opening of a large file; the design stays as it was", {}, [](App&, const json&) { return json{{"on", false}}; });
     add("export", "export visible bodies {path} (.step .iges .stl .obj .brep)", {"path"}, [](App& a, const json& p) { if (!a.exportFile(p.at("path"), jget(p, "selection", false))) throw std::runtime_error("export failed"); return json{{"path", p["path"]}}; });
     add("drawing", "engineering drawing {path | paths: [.pdf .svg .dxf], auto: {size, section, bom, iso, hidden, title, number, ...}} lays out one sheet by itself, or {path, sheets: [{size, scale, title, number, views: [...], tables, texts, arrange: [[...], [..., title]]}]} draws what you describe (arrange = even margins, always use it): "
         "sections, cutaways, details, dimensions, tolerances, balloons, parts lists (docs/DRAWING.md). Returns every measured value and warnings", {"path"}, [](App& a, const json& p) { json q = p; if (!q.contains("auto") && !q.contains("sheets") && !q.contains("views")) q["auto"] = json::object(); return a.drawing(q); });

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.6 (29 December 2026)
+
+- Same version number as the other apps. The changes of this version are in 4D CASE.
+
+## 0.2.5 (29 December 2026)
+
+- Same version number as the other apps. The change of this version is in 4D CASE.
+
 ## 0.2.4 (26 December 2026)
 
 - A case that was moved or copied together with its folder opens: the model file is looked for beside the case and in the folders around it. The log says where it was found.

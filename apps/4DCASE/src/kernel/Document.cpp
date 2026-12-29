@@ -7,6 +7,7 @@
 #include "core/Crash.h"
 #include "core/Expr.h"
 #include <atomic>
+#include "core/Work.h"
 
 namespace c4d {
 
@@ -58,19 +59,23 @@ void Document::ensureCache(int count) {
     if (validCount >= count) return;
     // user parameters available to feature expressions
     Expr::params() = params;
+    const bool busy = work::state().on;      // opened beside the window (App::openFile): one line for each step, and Cancel between two steps
     for (int i = validCount; i < count; i++) {
+        if (busy && work::stopped()) { validCount = i; return; }
+        if (busy) work::step(strf("Building step %d of %d", i + 1, count), 0.10f + 0.60f * i / count);
         Activity act(strf("Regenerating %d/%d  %s", i + 1, count, f[i].name.c_str()), (float)(i + 1) / count);
         applyNames(cache[i]);   // a step finds the bodies before it under the names the user gave them, also when the file is opened
         cache[i + 1] = cache[i];
         Feature& ft = f[i];
         ft.error.clear();
         if (ft.suppressed) continue;
+        work::Item line(strf("Step %d of %d: %s", i + 1, count, ft.name.c_str()));
         std::string err;
         bool ok = false;
         Crash::guard(("feature " + ft.name).c_str(), [&] { ok = runFeature(*this, cache[i + 1], ft, err); }, &err);
         if (!ok) {
             ft.error = err.empty() ? "failed" : err;
-            cache[i + 1] = cache[i];
+            cache[i + 1] = cache[i]; line.fail(ft.error);
             Log::warn("%s: %s", ft.name.c_str(), ft.error.c_str());
         }
         regenCounter++;
@@ -156,8 +161,9 @@ bool Document::suppressFeature(int fid, bool s) {
     checkpoint(); feats()[i].suppressed = s; invalidateFrom(i); dirty = true; return true;
 }
 
+std::string Document::blobKey(const std::string& prefix, const std::string& data) { return strf("%s_%08x_%zu", prefix.c_str(), crc32(data.data(), data.size()), data.size()); }
 std::string Document::addBlob(const std::string& prefix, const std::string& data) {
-    std::string key = strf("%s_%08x_%zu", prefix.c_str(), crc32(data.data(), data.size()), data.size());
+    std::string key = blobKey(prefix, data);
     blobs[key] = data;
     return key;
 }
@@ -314,15 +320,18 @@ bool Document::save(const std::string& p, std::string* err) {
 
 bool Document::load(const std::string& p, std::string* err) {
     std::vector<ZipEntry> z;
-    if (!zipRead(p, z, err)) return false;
+    work::step("Reading the file", 0.f);
+    { work::Item line("Reading the file"); std::string why; if (!zipRead(p, z, &why)) { line.fail(why); if (err) *err = why; return false; } }
+    int saved = 0, k = 0; for (auto& e : z) if (startsWith(e.name, "parts/")) saved++;
+    work::Item content(saved ? strf("Loading the design and %d finished parts", saved) : std::string("Loading the design"));
     const ZipEntry* d = zipFind(z, "document.json");
-    if (!d) { if (err) *err = "document.json missing"; return false; }
+    if (!d) { content.fail("document.json missing"); if (err) *err = "document.json missing"; return false; }
     blobs.clear();
     for (auto& e : z) if (startsWith(e.name, "blobs/")) blobs[e.name.substr(6)] = e.data;
-        else if (startsWith(e.name, "parts/")) { std::string x; Crash::guard("part shape", [&] { partFromFile(e.name.substr(6), e.data); }, &x); }
+        else if (startsWith(e.name, "parts/")) { if (work::stopped()) { if (err) *err = "canceled"; return false; } k++; work::step(strf("Loading finished part %d of %d", k, saved), 0.02f + 0.08f * k / saved); std::string x; Crash::guard("part shape", [&] { partFromFile(e.name.substr(6), e.data); }, &x); }
     try {
-        if (!fromJson(json::parse(d->data))) { if (err) *err = "not a 4D CASE document"; return false; }
-    } catch (std::exception& e) { if (err) *err = e.what(); return false; }
+        if (!fromJson(json::parse(d->data))) { content.fail("not a 4D CASE document"); if (err) *err = "not a 4D CASE document"; return false; }
+    } catch (std::exception& e) { content.fail(e.what()); if (err) *err = e.what(); return false; }
     path = p; name = fileStem(p); dirty = false;
     undoStack.clear(); redoStack.clear();
     return true;

@@ -9,6 +9,11 @@
 #include "core/Log.h"
 #include "core/Paths.h"
 #include "core/Settings.h"
+#include "core/Work.h"
+#include "core/Crash.h"
+#include <unordered_set>
+#include <Message_ProgressIndicator.hxx>
+#include <Message_ProgressScope.hxx>
 #include <cmath>
 #include <map>
 #include <sstream>
@@ -22,6 +27,8 @@
 #include <BRep_Builder.hxx>
 #include <TopoDS_Compound.hxx>
 #include <TopExp_Explorer.hxx>
+#include <TopExp.hxx>
+#include <TopTools_IndexedMapOfShape.hxx>
 #include <ShapeFix_Shape.hxx>
 #include <STEPCAFControl_Reader.hxx>
 #include <STEPCAFControl_Writer.hxx>
@@ -56,6 +63,33 @@ static std::string labelName(const TDF_Label& l) {
     return s;
 }
 
+// tells the window how far the kernel is (its own count, mapped to a part of the whole job) and stops it on Cancel
+struct StepWatch : Message_ProgressIndicator {
+    std::string stage; float from, to;
+    StepWatch(const std::string& s, float a, float b) : stage(s), from(a), to(b) {}
+    Standard_Boolean UserBreak() override { return work::stopped(); }
+    void Show(const Message_ProgressScope&, const Standard_Boolean) override { work::step(stage, from + (to - from) * (float)GetPosition()); }
+};
+
+// The parts of a large file are checked in several threads. Parts that share a face, edge or corner with another one wait for a single
+// pass: the repair may write into them.
+static void fixParts(std::vector<TopoDS_Shape>& v, const std::vector<std::string>& names) {
+    auto fix = [&](size_t i) { work::Item line("Checking " + names[i]); TopoDS_Shape in = v[i]; try { ShapeFix_Shape fx(in); fx.Perform(); v[i] = fx.Shape(); } catch (const Standard_Failure&) { v[i] = in; line.fail("used as it is in the file"); } };
+    std::unordered_set<const void*> taken; std::vector<size_t> own, rest;
+    for (size_t i = 0; i < v.size(); i++) {
+        TopTools_IndexedMapOfShape m; TopExp::MapShapes(v[i], m); bool free = true;
+        for (int k = 1; k <= m.Extent() && free; k++) free = !taken.count(m(k).TShape().get());
+        for (int k = 1; k <= m.Extent(); k++) taken.insert(m(k).TShape().get());
+        (free ? own : rest).push_back(i);
+    }
+    // a part whose pieces a later part uses again must not run beside it either: the later one waits, and starts when all others are done
+    if (own.size() < 12) { for (size_t i = 0; i < v.size() && !work::stopped(); i++) { work::step(strf("Checking part %d of %d", (int)i + 1, (int)v.size()), 0.50f + 0.08f * i / v.size()); fix(i); } return; }
+    work::many(own.size(), [&](size_t k) { fix(own[k]); }, "Checking part", 0.50f, 0.58f);
+    for (size_t i : rest) { if (work::stopped()) return; fix(i); }
+}
+
+static double fileMB(const std::string& p) { std::error_code ec; auto n = fs::file_size(P(p), ec); return ec ? 0 : n / 1048576.0; }
+
 // STEP with its product structure (names of the parts): one compound whose top-level pieces are the parts, so one
 // import feature gives one body per part, named as in the file. Plain reader as a fallback.
 static bool importStep(const std::string& path, ImportResult& r) {
@@ -63,7 +97,15 @@ static bool importStep(const std::string& path, ImportResult& r) {
         Handle(TDocStd_Document) doc;
         XCAFApp_Application::GetApplication()->NewDocument("MDTV-XCAF", doc);
         STEPCAFControl_Reader rd; rd.SetNameMode(true); rd.SetColorMode(false); rd.SetLayerMode(false);
-        if (rd.ReadFile(path.c_str()) == IFSelect_RetDone && rd.Transfer(doc)) {
+        double t0 = nowSec(); work::step("Reading the file", 0.f); bool read = false;
+        { work::Item line(strf("Reading the file, %.1f MB", fileMB(path))); read = rd.ReadFile(path.c_str()) == IFSelect_RetDone; if (!read) line.fail("not a readable STEP file"); }
+        const double t1 = nowSec();
+        if (work::stopped()) { r.error = "canceled"; return false; }
+        Handle(StepWatch) watch = new StepWatch("Building the shapes", 0.15f, 0.50f);
+        bool built = false; if (read) { work::Item line("Building the shapes"); built = rd.Transfer(doc, watch->Start()); if (!built) line.fail("no shapes with part names"); }
+        const double t2 = nowSec();
+        if (work::stopped()) { r.error = "canceled"; return false; }
+        if (built) {
             Handle(XCAFDoc_ShapeTool) st = XCAFDoc_DocumentTool::ShapeTool(doc->Main());
             TDF_LabelSequence roots; st->GetFreeShapes(roots);
             std::vector<std::pair<TopoDS_Shape, std::string>> parts;
@@ -86,10 +128,13 @@ static bool importStep(const std::string& path, ImportResult& r) {
             for (int i = 1; i <= roots.Length(); i++) walk(roots(i), TopLoc_Location(), labelName(roots(i)));
             if (!parts.empty()) {
                 TopoDS_Compound c; BRep_Builder bb; bb.MakeCompound(c);
-                int k = 0;
-                for (auto& pr : parts) {
-                    ShapeFix_Shape fx(pr.first); fx.Perform();
-                    bb.Add(c, fx.Shape());
+                int k = 0; std::vector<TopoDS_Shape> fixed; std::vector<std::string> names;
+                for (size_t q = 0; q < parts.size(); q++) { fixed.push_back(parts[q].first); names.push_back(parts[q].second.empty() ? strf("part %d", (int)q + 1) : parts[q].second); }
+                fixParts(fixed, names); if (work::stopped()) { r.error = "canceled"; return false; }
+                Log::info("STEP: %d parts, file read in %.1f s, shapes built in %.1f s, checked in %.1f s", (int)parts.size(), t1 - t0, t2 - t1, nowSec() - t2);
+                for (size_t q = 0; q < parts.size(); q++) {
+                    auto& pr = parts[q];
+                    bb.Add(c, fixed[q]);
                     r.partNames.push_back(pr.second.empty() ? fileStem(path) + strf(" %d", ++k) : pr.second);
                 }
                 r.shapes.push_back(parts.size() == 1 ? TopoDS_Shape(TopoDS_Iterator(c).Value()) : TopoDS_Shape(c));
@@ -99,15 +144,17 @@ static bool importStep(const std::string& path, ImportResult& r) {
             }
         }
     } catch (const Standard_Failure&) { r.shapes.clear(); r.names.clear(); r.partNames.clear(); }
+    if (work::stopped()) { r.error = "canceled"; return false; }
+    work::step("Reading the file again, without its part names", 0.f); work::Item again("Reading the file again, without its part names");
     STEPControl_Reader rd;
-    if (rd.ReadFile(path.c_str()) != IFSelect_RetDone) { r.error = "cannot read STEP file"; return false; }
+    if (rd.ReadFile(path.c_str()) != IFSelect_RetDone) { r.error = "cannot read STEP file"; again.fail(r.error); return false; }
     rd.TransferRoots();
     for (int i = 1; i <= rd.NbShapes(); i++) {
         TopoDS_Shape s = rd.Shape(i); if (s.IsNull()) continue;
         ShapeFix_Shape fx(s); fx.Perform();
         r.shapes.push_back(fx.Shape()); r.names.push_back(fileStem(path) + (rd.NbShapes() > 1 ? strf(" %d", i) : ""));
     }
-    if (r.shapes.empty()) { r.error = "STEP file contains no shapes"; return false; }
+    if (r.shapes.empty()) { r.error = "STEP file contains no shapes"; again.fail(r.error); return false; }
     return true;
 }
 
@@ -156,7 +203,14 @@ static bool importDwg(const std::string& path, ImportResult& r) {
     return true;
 }
 
+static bool importAny(const std::string& path, ImportResult& r);
 bool importFile(const std::string& path, ImportResult& r) {
+    const std::string e = fileExt(path); if (e == "step" || e == "stp") return importAny(path, r);      // has its own lines
+    work::step("Reading the file"); work::Item line(strf("Reading the file, %.1f MB", fileMB(path)));
+    const bool ok = importAny(path, r); if (!ok) line.fail(r.error.empty() ? "cannot read the file" : r.error);
+    return ok;
+}
+static bool importAny(const std::string& path, ImportResult& r) {
     std::string ext = fileExt(path);
     Activity a("Importing " + fileName(path));
     try {

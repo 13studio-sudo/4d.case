@@ -669,7 +669,11 @@ void Renderer::drawScene(const ModelState& stc, const Camera& cam, const DrawCtx
     double gs = cam.dist * 0.22;
     // the origin has a fixed size in the model, so it grows and shrinks with the zoom (as drawn at the default view),
     // but never below a quarter of that on screen: zoomed far out it stays easy to pick
-    double gsOrigin = std::max(0.22 * 250.0, gs * 0.25);
+    // a small part gets small planes: half of its largest side to each side of the origin, so they never bury it
+    double own = 0; { double mn[3] = {1e30, 1e30, 1e30}, mx[3] = {-1e30, -1e30, -1e30};
+        for (auto& b : st.bodies) if (b.visible && b.mesh && b.mesh->bbMax[0] >= b.mesh->bbMin[0]) for (int k = 0; k < 3; k++) { mn[k] = std::min(mn[k], (double)b.mesh->bbMin[k]); mx[k] = std::max(mx[k], (double)b.mesh->bbMax[k]); }
+        for (int k = 0; k < 3; k++) own = std::max(own, mx[k] - mn[k]); }
+    double gsOrigin = std::max(own > 0 ? std::min(0.22 * 250.0, 0.5 * own / 0.55) : 0.22 * 250.0, gs * 0.25);
     for (auto& c : st.constructs) {
         bool show = c.visible || (ctx.pickMask & PM_CPlane && c.type == CType::Plane && c.id < 0 && !sketchMode && ctx.showProfiles);
         if (!show) continue;

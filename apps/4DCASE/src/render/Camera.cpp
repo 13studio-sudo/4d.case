@@ -71,7 +71,7 @@ void Camera::zoom(double steps, double px, double py) {
 }
 
 void Camera::fit(const V3& a, const V3& b, bool animate, double shiftPx, double freeW) {
-    V3 c = (a + b) * 0.5; double r = std::max(1.0, (b - a).len() * 0.5);
+    V3 c = (a + b) * 0.5; double r = std::max(0.05, (b - a).len() * 0.5);
     double nd = r / std::sin(fovy / 2) * 1.05;
     if (freeW > 0 && vpH > 0 && freeW < vpH) nd *= vpH / freeW;   // a panel leaves less width than height: fit that width
     if (shiftPx != 0 && vpH > 0) {   // a panel covers part of the view: centre the box in what stays visible

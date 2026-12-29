@@ -8,6 +8,7 @@
 #include "core/Log.h"
 #include "core/Paths.h"
 #include "core/Util.h"
+#include "core/Work.h"
 #include "core/Zip.h"
 #include "api/Api.h"
 #include "app/Drive.h"
@@ -569,8 +570,8 @@ void libraryWindow(App& app) {
         }
         ImGui::EndTable();
         if (!actPath.empty()) {
-            if (act == "case") app.openFile(actPath);
-            else if (app.importFile(actPath)) Log::info("Inserted %s from the library", fileStem(actPath).c_str());
+            if (act == "case") { App* a = &app; app.deferred.push_back([a, actPath] { a->openFile(actPath); }); }
+            else { App* a = &app; app.deferred.push_back([a, actPath] { if (a->importFile(actPath)) Log::info("Inserted %s from the library", fileStem(actPath).c_str()); }); }
         }
     }
     ImGui::End();
@@ -630,6 +631,74 @@ void drawingDialog(App& app) {
     ImGui::SameLine();
     if (ImGui::Button("Export DXF...")) run("dxf");
     ImGui::End();
+}
+
+// ---------------------------------------------------------------- long work beside the window (App::besideWindow)
+// A box with a turning ring, the step at work, a bar and one line for each thing done: OK or FAILED, with its time. The list can be scrolled
+// while the file opens. Afterwards it stays, as a normal window that blocks nothing, until the person closes it.
+static void ring(ImDrawList* dl, ImVec2 c, float r, float th, float part, bool turn) {
+    dl->PathArcTo(c, r, 0, 6.2832f, 40); dl->PathStroke(ImGui::GetColorU32(ImGuiCol_FrameBg), 0, th);
+    const float a = turn ? (float)std::fmod(nowSec() * 4.5, 6.283185307) : -1.5708f, len = turn ? 1.9f : 6.2832f * part;
+    if (len > 0) { dl->PathArcTo(c, r, a, a + len, 40); dl->PathStroke(col("accent"), 0, th); }
+}
+void busyWindow(App& app) {
+    const work::State s = work::state(); if (!s.on && !app.openLog) return;
+    const float sc = S().uiScale; const bool on = s.on; int failed = 0; double took = 0; bool canceled = false;
+    work::look([&](const std::vector<work::Line>& v, double t, int f) { failed = f; took = t; for (auto& l : v) if (l.state == 3) canceled = true; });
+    const std::string file = app.openTitle.rfind("OPENING ", 0) == 0 ? app.openTitle.substr(8) : app.openTitle;
+    const std::string title = on ? s.title + "###c4dbusy" : (canceled ? "CANCELED " : failed ? "OPENED WITH FAULTS " : "OPENED ") + file + "###c4dopened";
+    if (on && !ImGui::IsPopupOpen(title.c_str())) ImGui::OpenPopup(title.c_str());
+    ImGuiViewport* vp = ImGui::GetMainViewport();
+    const float W = std::min(640 * sc, vp->Size.x - 40 * sc), H = std::min(300 * sc, vp->Size.y * 0.45f);
+    ImGui::SetNextWindowPos(vp->GetCenter(), on ? ImGuiCond_Always : ImGuiCond_Appearing, ImVec2(0.5f, 0.5f)); ImGui::SetNextWindowSize(ImVec2(W, 0));
+    const ImGuiWindowFlags fl = ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking;
+    bool stay = true; const bool shown = on ? ImGui::BeginPopupModal(title.c_str(), nullptr, fl | ImGuiWindowFlags_NoMove) : ImGui::Begin(title.c_str(), &stay, fl);
+    if (shown) {
+        const ImGuiStyle& st = ImGui::GetStyle(); ImDrawList* dl = ImGui::GetWindowDrawList();
+        ImGui::Dummy(ImVec2(0, 4 * sc));
+        const float lh = ImGui::GetTextLineHeight(), R = 15 * sc; const ImVec2 p0 = ImGui::GetCursorScreenPos(); const float full = ImGui::GetContentRegionAvail().x;
+        // ring, step, time and percent
+        const double sec = on ? nowSec() - s.since : std::max(0.0, took); const std::string t = strf("%d:%02d", (int)sec / 60, (int)sec % 60), pc = strf("%d%%", (int)(100 * std::clamp(on ? s.part : 1.f, 0.f, 1.f)));
+        const ImVec2 rc(p0.x + R + 1, p0.y + R + 1); ring(dl, rc, R, 3 * sc, 1, on);
+        const std::string now = !on ? (canceled ? "Canceled, the design was not changed" : failed ? strf("%d of the lines failed", failed) : "Everything OK") : s.stopping ? "Stopping after this step..." : s.stage.empty() ? "Starting" : s.stage;
+        const float tx = p0.x + 2 * R + 14 * sc, bar = 6 * sc, tw = ImGui::CalcTextSize(t.c_str()).x;
+        dl->PushClipRect(ImVec2(tx, p0.y), ImVec2(p0.x + full - tw - 50 * sc, p0.y + 40 * sc), true); dl->AddText(ImVec2(tx, p0.y), col(!on && failed && !canceled ? "error" : "text"), now.c_str()); dl->PopClipRect();
+        dl->AddText(ImVec2(p0.x + full - tw, p0.y), ImGui::GetColorU32(ImGuiCol_TextDisabled), t.c_str());
+        if (on) dl->AddText(ImVec2(p0.x + full - tw - 12 * sc - ImGui::CalcTextSize(pc.c_str()).x, p0.y), col("text"), pc.c_str());
+        const float by = p0.y + 2 * R - bar + 2;
+        dl->AddRectFilled(ImVec2(tx, by), ImVec2(p0.x + full, by + bar), ImGui::GetColorU32(ImGuiCol_FrameBg));
+        dl->AddRectFilled(ImVec2(tx, by), ImVec2(tx + (p0.x + full - tx) * std::clamp(on ? s.part : canceled ? 0.f : 1.f, 0.f, 1.f), by + bar), col("accent"));
+        ImGui::Dummy(ImVec2(full, 2 * R + 6 * sc));
+        // the list
+        if (ImGui::BeginChild("##lines", ImVec2(0, H), ImGuiChildFlags_Borders)) {
+            const bool atEnd = ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - lh;
+            work::look([&](const std::vector<work::Line>& v, double, int) {
+                ImDrawList* d = ImGui::GetWindowDrawList(); const float w = ImGui::GetContentRegionAvail().x, cT = 62 * sc, cS = 74 * sc;
+                ImGuiListClipper cl; cl.Begin((int)v.size(), lh + st.ItemSpacing.y);
+                while (cl.Step()) for (int i = cl.DisplayStart; i < cl.DisplayEnd; i++) {
+                    const work::Line& l = v[i]; const ImVec2 q = ImGui::GetCursorScreenPos(); const float xs = q.x + w - cT - cS;
+                    const std::string txt = l.note.empty() ? l.text : l.text + ": " + l.note;
+                    d->PushClipRect(q, ImVec2(xs - 8 * sc, q.y + lh), true); d->AddText(q, col(l.state == 2 ? "error" : "text"), txt.c_str()); d->PopClipRect();
+                    if (!l.state) ring(d, ImVec2(xs + 7 * sc, q.y + lh / 2), 5 * sc, 2 * sc, 0, true);
+                    else d->AddText(ImVec2(xs, q.y), l.state == 3 ? ImGui::GetColorU32(ImGuiCol_TextDisabled) : col(l.state == 1 ? "ok" : "error"), l.state == 1 ? "OK" : l.state == 2 ? "FAILED" : "CANCELED");
+                    if (l.from > 0) { const std::string e = strf("%.1f s", (l.state ? l.to : nowSec()) - l.from); d->AddText(ImVec2(q.x + w - ImGui::CalcTextSize(e.c_str()).x, q.y), ImGui::GetColorU32(ImGuiCol_TextDisabled), e.c_str()); }
+                    ImGui::Dummy(ImVec2(w, lh)); if (ImGui::IsItemHovered() && ImGui::CalcTextSize(txt.c_str()).x > xs - 8 * sc - q.x) ImGui::SetTooltip("%s", txt.c_str());
+                }
+            });
+            if (atEnd) ImGui::SetScrollHereY(1.f);      // follows the last line until the person scrolls up
+        }
+        ImGui::EndChild(); uiMark("busy.lines");
+        ImGui::Dummy(ImVec2(0, 4 * sc));
+        const float bw = 96 * sc; ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - bw);
+        if (on) { ImGui::BeginDisabled(s.stopping); if (ImGui::Button("Cancel", ImVec2(bw, 0))) work::stop(); ImGui::EndDisabled(); uiMark("busy.cancel"); }
+        else {
+            if (ImGui::Button("Close", ImVec2(bw, 0))) stay = false; uiMark("busy.close");
+            if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && (ImGui::IsKeyPressed(ImGuiKey_Escape) || ImGui::IsKeyPressed(ImGuiKey_Enter))) stay = false;
+        }
+        if (on) ImGui::EndPopup();
+    }
+    if (!on) { ImGui::End(); if (!stay) { app.openLog = false; work::clear(); } }
+    if (on) app.requestRedraw(2);
 }
 
 // ---------------------------------------------------------------- app modals

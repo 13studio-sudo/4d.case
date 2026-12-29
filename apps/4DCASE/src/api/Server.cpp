@@ -12,6 +12,7 @@
 #include "app/App.h"
 #include "core/Log.h"
 #include "core/Util.h"
+#include "core/Work.h"
 #include <thread>
 #include <atomic>
 #include <future>
@@ -48,6 +49,15 @@ static void client(SOCKET c) {
             resp["id"] = req.value("id", json());
             std::string method = req["method"];
             json params = req.value("params", json::object());
+            if (method == "work.log") {
+                json v = json::array(); work::look([&](const std::vector<work::Line>& L, double, int) { static const char* n[] = {"at work", "OK", "failed", "canceled"}; for (auto& l : L) v.push_back({{"text", l.text}, {"state", n[l.state]}, {"note", l.note}, {"seconds", l.from > 0 && l.to > 0 ? l.to - l.from : 0.0}}); });
+                resp["result"] = v; std::string s = resp.dump(-1, ' ', false, json::error_handler_t::replace) + "\n"; send(c, s.data(), (int)s.size(), 0); continue;
+            }
+            if (method == "work.state" || method == "work.cancel") {      // answered here: the window thread takes no requests while a large file is opened
+                if (method == "work.cancel") work::stop();
+                const work::State w = work::state(); resp["result"] = {{"on", w.on}, {"title", w.title}, {"stage", w.stage}, {"part", w.part < 0 ? 0.f : w.part}, {"seconds", w.on ? nowSec() - w.since : 0.0}, {"stopping", w.on && w.stopping}};
+                std::string s = resp.dump(-1, ' ', false, json::error_handler_t::replace) + "\n"; send(c, s.data(), (int)s.size(), 0); continue;
+            }
             auto prom = std::make_shared<std::promise<json>>();
             auto fut = prom->get_future();
             static const std::set<std::string> slow{"drawing", "import", "export", "doc.open", "doc.save", "feature.add", "mesh.split", "combine", "body.list", "export.parts", "part", "asm.check", "asm.sweep", "asm.bake", "view.film", "ui.film"};   // big models: minutes, not a hang

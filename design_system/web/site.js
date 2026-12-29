@@ -200,15 +200,6 @@
     ar.addEventListener("input", function () { at.to(ar.value / 1000); });
   }
 
-  /* social icons open in a window of their own; without script or on a phone the link opens a new tab */
-  $$(".social a").forEach(function (a) {
-    a.addEventListener("click", function (e) {
-      if (e.ctrlKey || e.metaKey || e.shiftKey || window.innerWidth < 760) return;
-      var w = Math.min(1240, screen.availWidth - 80), h = Math.min(860, screen.availHeight - 80);
-      e.preventDefault(); window.open(a.href, "_blank", "popup=yes,noopener,noreferrer,width=" + w + ",height=" + h + ",left=" + Math.round((screen.availWidth - w) / 2) + ",top=" + Math.round((screen.availHeight - h) / 2));
-    });
-  });
-
   $$(".fgal").forEach(function (g) {
     var cap = $(".g-cap", g), bs = $$(".g-line button", g);
     bs.forEach(function (b) {

@@ -24,6 +24,12 @@ json profileRef(const ModelState& st, int sketchFid, int idx);
 gp_Dir faceNormal(const TopoDS_Face& f);
 TopoDS_Wire wireOf(const ModelState& st, const json& arr);
 
+// an import in two halves: importShape and importBodies need nothing of the design (worker thread), adoptImport hands the shape to the window thread
+std::string importKey(const json& p, const std::string& blob);
+TopoDS_Shape importShape(const json& p, const std::string& blob);
+std::vector<std::pair<TopoDS_Shape, std::string>> importBodies(const json& p, const TopoDS_Shape& s);
+void adoptImport(const std::string& key, const TopoDS_Shape& s);
+
 // mesh <-> blob / brep (MeshIO.cpp)
 std::shared_ptr<MeshData> meshFromBlob(const std::string& blob);
 std::string meshToBlob(const MeshData& m);
