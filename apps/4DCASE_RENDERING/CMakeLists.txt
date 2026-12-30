@@ -61,6 +61,12 @@ add_library(crrender STATIC
 target_include_directories(crrender PUBLIC ${TP}/tinybvh ${TP}/stb)
 target_link_libraries(crrender PUBLIC crcore GLEW::glew glfw opengl32 OpenImageDenoise mfplat mfreadwrite mfuuid ole32)
 
+# ---- one function of the Open CASCADE library is compiled wrongly in the MSYS2 package: third_party/occt_fix/README.md
+set(FIX ${TP}/occt_fix)
+add_library(occtfix OBJECT ${FIX}/OcctFix.cpp ${FIX}/BRepClass3d_SClassifier.cxx ${FIX}/BRepClass3d_BndBoxTree.cxx)
+target_include_directories(occtfix PUBLIC ${FIX} ${OpenCASCADE_INCLUDE_DIR})
+target_compile_options(occtfix PRIVATE -w -fno-devirtualize -fno-ipa-icf -fno-ipa-cp)
+
 # ---- the app
 add_executable(4DCASE_RENDERING WIN32
   src/main.cpp
@@ -80,12 +86,12 @@ add_executable(4DCASE_RENDERING WIN32
   src/ui/RenderDialog.cpp
   src/ui/McpPanel.cpp
   resources/app.rc)
-target_link_libraries(4DCASE_RENDERING PRIVATE crrender imgui shlwapi comdlg32 shell32 dwmapi ws2_32)
+target_link_libraries(4DCASE_RENDERING PRIVATE occtfix crrender imgui shlwapi comdlg32 shell32 dwmapi ws2_32)
 target_link_options(4DCASE_RENDERING PRIVATE -static-libgcc -static-libstdc++)
 
 # ---- command line tools / tests
 add_executable(cr_import tools/cr_import.cpp)
-target_link_libraries(cr_import PRIVATE crcore)
+target_link_libraries(cr_import PRIVATE occtfix crcore)
 
 add_executable(cr_bench tools/cr_bench.cpp)
 target_link_libraries(cr_bench PRIVATE crrender)

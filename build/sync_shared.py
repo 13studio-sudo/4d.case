@@ -2,7 +2,7 @@
 --check only reports copies that differ from the master and ends with 1 when there is one."""
 import filecmp, os, shutil, sys
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); M = os.path.join(R, 'design_system', 'shared_ui')
-UI = ['C4dUi.h', 'C4dUi.cpp', 'C4dSuite.h', 'C4dSuite.cpp', 'C4dFolder.h', 'C4dFolder.cpp']; ZIP = ['C4dZip.h', 'C4dZip.cpp']
+UI = ['C4dUi.h', 'C4dUi.cpp', 'C4dSuite.h', 'C4dSuite.cpp', 'C4dFolder.h', 'C4dFolder.cpp', 'C4dWindow.h']; ZIP = ['C4dZip.h', 'C4dZip.cpp']
 TO = {'4DCASE': ('src/ui/suite', UI), '4DCASE_CFD': ('src/ui3d', UI + ZIP), '4DCASE_RENDERING': ('src/ui', UI + ZIP), '4DCASE_HUB': ('src/shared_ui', UI + ZIP)}
 bad = 0
 for app, (d, files) in TO.items():

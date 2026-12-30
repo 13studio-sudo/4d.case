@@ -123,6 +123,8 @@ std::string Document::uniqueName(const std::string& base) const {
 
 int Document::addFeature(const std::string& type, const std::string& name, const json& p, bool cp) {
     if (cp) checkpoint();
+    // a body is numbered 100 x feature + place: the numbers behind an import of more than 100 parts belong to it, the next feature starts after them
+    for (auto& s : cache) for (auto& b : s.bodies) if (b.id < Document::farBody && b.id / 100 >= nextFeatureId) nextFeatureId = b.id / 100 + 1;
     Feature f; f.id = nextFeatureId++; f.type = type; f.name = name.empty() ? uniqueName(type) : name; f.p = p;
     int at = marker();
     feats().insert(feats().begin() + at, f);

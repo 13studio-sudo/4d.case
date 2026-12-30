@@ -72,7 +72,7 @@ void aboutWindow(App& app) {
         a.what = "Sketch on a plane, then extrude, revolve, loft, sweep, fillet, shell and combine on an Open CASCADE B-rep kernel. FORM shapes "
                  "Catmull-Clark subdivision cages and converts them to B-spline surfaces, with Class-A conversion and G2 / G3 checks. Components, "
                  "joints, gear ratios and motion studies put parts together and move them through time, with checks for interference on the way. "
-                 "Every step stays in a timeline with branches. Import STEP, IGES, BREP, STL, OBJ, FBX and DXF / DWG; export STEP, IGES, BREP, STL and OBJ.";
+                 "Every step stays in a timeline with branches. Import STEP, IGES, Parasolid (.x_t), BREP, STL, OBJ, FBX and DXF / DWG; export STEP, IGES, BREP, STL and OBJ.";
         a.scope = "Made for exterior shapes and mechanical assemblies in millimeters, built as clean solids or watertight skins for 4D CASE CFD and "
                   "4D CASE RENDERING. Drawings are hidden-line views. CAM, strength calculation and drafting standards are left to dedicated tools.";
         a.builtWith = "Open CASCADE Technology \xC2\xB7 Dear ImGui \xC2\xB7 ImGuizmo \xC2\xB7 stb \xC2\xB7 nlohmann/json \xC2\xB7 glad \xC2\xB7 Roboto \xC2\xB7 Inconsolata \xC2\xB7 "

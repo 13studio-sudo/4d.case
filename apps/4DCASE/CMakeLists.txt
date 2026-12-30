@@ -67,8 +67,11 @@ list(FILTER C4D_SRC EXCLUDE REGEX ".*/src/testrec/.*")   # separate program (4DC
 if(WIN32)
   list(APPEND C4D_SRC ${CMAKE_CURRENT_SOURCE_DIR}/resources/app.rc)
 endif()
-add_executable(4DCASE WIN32 ${C4D_SRC})
-target_include_directories(4DCASE PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${OCCT_INCDIR})
+# one function of the Open CASCADE library is compiled wrongly in the MSYS2 package: third_party/occt_fix/README.md
+set(FIX ${TP}/occt_fix)
+set_source_files_properties(${FIX}/BRepClass3d_SClassifier.cxx ${FIX}/BRepClass3d_BndBoxTree.cxx PROPERTIES COMPILE_OPTIONS "-w;-fno-devirtualize;-fno-ipa-icf;-fno-ipa-cp")
+add_executable(4DCASE WIN32 ${C4D_SRC} ${FIX}/OcctFix.cpp ${FIX}/BRepClass3d_SClassifier.cxx ${FIX}/BRepClass3d_BndBoxTree.cxx)
+target_include_directories(4DCASE PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${FIX} ${OCCT_INCDIR})
 target_link_directories(4DCASE PRIVATE ${OCCT_LIBDIR})
 target_compile_definitions(4DCASE PRIVATE C4D_VERSION="${C4D_VERSION}" NOMINMAX _USE_MATH_DEFINES)
 target_link_libraries(4DCASE PRIVATE c4d_thirdparty ${C4D_OCCT_LIBS})

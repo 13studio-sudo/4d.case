@@ -12,6 +12,7 @@
 #include "ui/UI.h"
 #include "ImGuizmo.h"
 #include <cmath>
+#include "kernel/Measure.h"
 #include <BRepGProp.hxx>
 #include <GProp_GProps.hxx>
 #include <BRepAdaptor_Surface.hxx>
@@ -473,7 +474,7 @@ public:
                 if (v[0].kind == PK::Profile) { const SketchObj* so = st.sketch(v[0].owner); if (so && v[0].sub < (int)so->profiles.size()) face = so->profiles[v[0].sub]; }
                 else if (v[0].kind == PK::Face) { const Body* b = st.body(v[0].owner); if (b) face = TopoDS::Face(subShape(*b, PK::Face, v[0].sub)); }
                 if (face.IsNull()) return;
-                GProp_GProps g; BRepGProp::SurfaceProperties(face, g);
+                GProp_GProps g; measure::surface(face, g);
                 anchorO = v3(g.CentreOfMass()); anchorD = v3(faceNormal(face));
                 if (spec.ftype == "extrude" && jget(p, "extent", std::string("one")) == "sym") anchorO = anchorO - anchorD * (fval(p, "dist", 10, ExprKind::Length) / 2);
                 hasAnchor = true;
@@ -876,9 +877,9 @@ public:
                 for (auto& s : picks) {
                     TopoDS_Shape sh = shapeOf(app, s); if (sh.IsNull()) continue;
                     GProp_GProps g;
-                    if (s.kind == PK::Face) { BRepGProp::SurfaceProperties(sh, g); lines.push_back(strf("Face area: %.3f %s2", g.Mass() / std::pow(unitToMM(S().units), 2), S().units.c_str())); }
+                    if (s.kind == PK::Face) { measure::surface(sh, g); lines.push_back(strf("Face area: %.3f %s2", g.Mass() / std::pow(unitToMM(S().units), 2), S().units.c_str())); }
                     if (s.kind == PK::Edge) { BRepGProp::LinearProperties(sh, g); lines.push_back("Edge length: " + fmtLen(g.Mass())); BRepAdaptor_Curve c(TopoDS::Edge(sh)); if (c.GetType() == GeomAbs_Circle) lines.push_back("Radius: " + fmtLen(c.Circle().Radius())); }
-                    if (s.kind == PK::Body) { BRepGProp::VolumeProperties(sh, g); lines.push_back(strf("Volume: %.3f cm3", g.Mass() / 1000)); BRepGProp::SurfaceProperties(sh, g); lines.push_back(strf("Area: %.2f mm2", g.Mass())); }
+                    if (s.kind == PK::Body) { measure::volume(sh, g); lines.push_back(strf("Volume: %.3f cm3", g.Mass() / 1000)); measure::surface(sh, g); lines.push_back(strf("Area: %.2f mm2", g.Mass())); }
                     if (s.kind == PK::Vertex) { gp_Pnt q = BRep_Tool::Pnt(TopoDS::Vertex(sh)); lines.push_back(strf("Point: %s, %s, %s", fmtLen(q.X(), false).c_str(), fmtLen(q.Y(), false).c_str(), fmtLen(q.Z(), false).c_str())); }
                 }
                 if (picks.size() == 2) {
@@ -904,8 +905,8 @@ public:
                 if (lines.empty()) lines.push_back("Select one or two faces, edges, vertices or bodies.");
             } else if (kind == "com") {
                 GProp_GProps all;
-                for (auto& s : picks) { TopoDS_Shape sh = shapeOf(app, Sel{PK::Body, s.owner, 0}); if (sh.IsNull()) continue; GProp_GProps g; BRepGProp::VolumeProperties(sh, g); all.Add(g); }
-                if (picks.empty()) for (auto& b : st.bodies) if (b.visible && !b.shape.IsNull()) { GProp_GProps g; BRepGProp::VolumeProperties(b.shape, g); all.Add(g); }
+                for (auto& s : picks) { TopoDS_Shape sh = shapeOf(app, Sel{PK::Body, s.owner, 0}); if (sh.IsNull()) continue; GProp_GProps g; measure::volume(sh, g); all.Add(g); }
+                if (picks.empty()) for (auto& b : st.bodies) if (b.visible && !b.shape.IsNull()) { GProp_GProps g; measure::volume(b.shape, g); all.Add(g); }
                 if (all.Mass() > 0) {
                     gp_Pnt c = all.CentreOfMass(); op.push_back({v3(c), acc, 12});
                     double L = app.tab().cam.dist * 0.08;
@@ -922,7 +923,7 @@ public:
                 for (size_t i = 0; i < sh.size(); i++) for (size_t j = i + 1; j < sh.size(); j++) {
                     BRepAlgoAPI_Common c(sh[i].second, sh[j].second);
                     if (!c.IsDone()) continue;
-                    GProp_GProps g; BRepGProp::VolumeProperties(c.Shape(), g);
+                    GProp_GProps g; measure::volume(c.Shape(), g);
                     if (g.Mass() > 1e-9) {
                         n++; lines.push_back(strf("%s  x  %s : %.4f cm3", st.body(sh[i].first)->name.c_str(), st.body(sh[j].first)->name.c_str(), g.Mass() / 1000));
                         auto m = meshShape(c.Shape(), 0.5);

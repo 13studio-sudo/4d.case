@@ -34,7 +34,7 @@ std::string partsDir() { return libraryDir() + "/McMaster-Carr"; }
 std::string incomingDir() { return libraryDir() + "/_incoming"; }
 
 bool insertable(const std::string& e) {
-    return e == "step" || e == "stp" || e == "igs" || e == "iges" || e == "stl" || e == "obj" || e == "dxf" || e == "brep";
+    return e == "step" || e == "stp" || e == "igs" || e == "iges" || e == "x_t" || e == "stl" || e == "obj" || e == "dxf" || e == "brep";
 }
 static bool partial(const std::string& e) { return e == "crdownload" || e == "tmp" || e == "partial" || e == "download" || e.empty(); }
 

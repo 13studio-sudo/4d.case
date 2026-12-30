@@ -6,6 +6,7 @@
 #include <BRep_Tool.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
+#include "kernel/Measure.h"
 #include <BRepGProp.hxx>
 #include <BRepGProp_Face.hxx>
 #include <GProp_GProps.hxx>
@@ -72,7 +73,7 @@ bool shapeSignature(const TopoDS_Shape& s, double sig[6]) {
     try {
         if (s.ShapeType() == TopAbs_FACE) {
             TopoDS_Face f = TopoDS::Face(s);
-            GProp_GProps gp; BRepGProp::SurfaceProperties(f, gp);
+            GProp_GProps gp; measure::placeSurface(f, gp);
             gp_Pnt c = gp.CentreOfMass();
             double u0, u1, v0, v1; BRepTools::UVBounds(f, u0, u1, v0, v1);
             BRepGProp_Face bf(f); gp_Pnt p; gp_Vec n; bf.Normal((u0 + u1) / 2, (v0 + v1) / 2, p, n);

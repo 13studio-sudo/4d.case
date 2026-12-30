@@ -6,7 +6,7 @@ Parametric 3D modeler by **13STUDIO** ([13studio.co](https://13studio.co)) - ske
 - **UI:** Dear ImGui (docking) — every panel drags, resizes, snaps/stitches, collapses; sharp corners everywhere
 - **Extensible:** Python add-ins, a local JSON-RPC command bus, and an MCP server so Claude can model and help develop
 
-4D CASE 0.2.6 · Windows 10 / 11 (64-bit) · Part of 4D CASE HYBRID X by 13STUDIO
+4D CASE 0.2.8 · Windows 10 / 11 (64-bit) · Part of 4D CASE HYBRID X by 13STUDIO
 
 ## Run
 
@@ -56,9 +56,9 @@ The HISTORY panel is the timeline: drag the orange marker to go back in time, do
 
 ## Import / export
 
-- 3D in: STEP, IGES, BREP, OBJ, STL · 2D in: DXF (DWG via a `tools\dwg2dxf.exe` converter)
+- 3D in: STEP, IGES, Parasolid text (`.x_t`), BREP, OBJ, STL, FBX, Blender · 2D in: DXF (DWG via a `tools\dwg2dxf.exe` converter)
 - 3D out: STEP, IGES, STL, OBJ, BREP · engineering drawings: PDF / SVG / DXF with sections, details, tolerances, balloons and parts lists ([docs/DRAWING.md](docs/DRAWING.md))
-- `.x_t` / `.sldprt` are proprietary (Parasolid / SOLIDWORKS); 4D CASE explains this and asks for STEP.
+- `.x_t` is read by a reader of our own: parts, names and places as in the file, with exact faces that can be edited. Binary Parasolid (`.x_b`) and `.sldprt` are closed; 4D CASE explains this and asks for STEP or `.x_t`.
 
 ## Claude session
 

@@ -305,7 +305,8 @@ static void contextMenu(App& app) {
             if (!app.sel().empty() && ImGui::MenuItem("Delete", "Del")) app.runAction("so.delete");
             std::vector<int> bodies = selectedBodyIds(app);
             ImGui::Separator();
-            if (ImGui::MenuItem("Find in browser", nullptr, false, !bodies.empty())) findInBrowser(app, bodies[0]);
+            if (ImGui::MenuItem("Find in browser", nullptr, false, !bodies.empty())) findInBrowser(app, bodies);
+            if (ImGui::MenuItem("Hide", appKey("app.hide").c_str(), false, !bodies.empty())) hideBodies(app, bodies);
             if (ImGui::MenuItem("Show only", nullptr, false, !bodies.empty())) showOnly(app, bodies);
             if (ImGui::MenuItem("Show all")) showAll(app);
         }

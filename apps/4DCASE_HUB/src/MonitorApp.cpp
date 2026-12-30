@@ -266,23 +266,11 @@ void MonitorApp::drawTitleBar() {
         ImGui::SetCursorScreenPos(ImVec2(right - 3 * bw - 8 - gw, o.y + (H - gw) * 0.5f));
         if (toolIcon("##settings", Icon::Settings, gs, false, "Settings")) showSettings_ = true;
     }
-    ImVec2 mp = ImGui::GetIO().MousePos;
-    for (int i = 0; i < 3; ++i) {
-        float x0 = right - (3 - i) * bw;
-        ImRect r(ImVec2(x0, o.y), ImVec2(x0 + bw, o.y + H));
-        bool hov = r.Contains(mp) && ImGui::IsWindowHovered();
-        if (hov) dl->AddRectFilled(r.Min, r.Max, i == 2 ? IM_COL32(200, 40, 40, 255) : theme::line(25));
-        ImVec2 c((r.Min.x + r.Max.x) * 0.5f, (r.Min.y + r.Max.y) * 0.5f);
-        float k = fs * 0.32f;
-        if (i == 0) dl->AddLine(ImVec2(c.x - k, c.y), ImVec2(c.x + k, c.y), theme::kText, 1);
-        if (i == 1) dl->AddRect(ImVec2(c.x - k, c.y - k), ImVec2(c.x + k, c.y + k), theme::kText, 0, 0, 1);
-        if (i == 2) { dl->AddLine(ImVec2(c.x - k, c.y - k), ImVec2(c.x + k, c.y + k), theme::kText, 1); dl->AddLine(ImVec2(c.x + k, c.y - k), ImVec2(c.x - k, c.y + k), theme::kText, 1); }
-        if (hov && ImGui::IsMouseClicked(0)) {
-            if (i == 0) ShowWindow((HWND)hwnd_, SW_MINIMIZE);
-            if (i == 1) ShowWindow((HWND)hwnd_, IsZoomed((HWND)hwnd_) ? SW_RESTORE : SW_MAXIMIZE);
-            if (i == 2) close_ = true;
-        }
-    }
+    // one square: maximise, two squares: restore down, drawn by the shared interface as in the other three apps
+    const int wb = c4dui::windowButtons(dl, ImVec2(right, o.y), H, IsZoomed((HWND)hwnd_));
+    if (wb == 1) ShowWindow((HWND)hwnd_, SW_MINIMIZE);
+    if (wb == 2) ShowWindow((HWND)hwnd_, IsZoomed((HWND)hwnd_) ? SW_RESTORE : SW_MAXIMIZE);
+    if (wb == 3) close_ = true;
     // status dot: orange = runs in progress, green = PC free, amber = a planned run is not running
     int running = 0, stalled = 0;
     if (snap_) for (auto& j : snap_->jobs) { running += j.state == JobState::Running; stalled += j.state == JobState::NotRunning || j.state == JobState::Failed; }

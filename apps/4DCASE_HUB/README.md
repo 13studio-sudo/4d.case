@@ -2,7 +2,7 @@
 
 **The dashboard of the 4D CASE suite: every tool, every run and every CFD case on your computer, in one window.**
 
-4D CASE HUB 0.2.6 · Windows 10 / 11 (64-bit) · Part of 4D CASE HYBRID X by 13STUDIO
+4D CASE HUB 0.2.8 · Windows 10 / 11 (64-bit) · Part of 4D CASE HYBRID X by 13STUDIO
 
 ## Overview
 

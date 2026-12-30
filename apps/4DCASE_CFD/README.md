@@ -2,7 +2,7 @@
 
 **A virtual wind tunnel for cars and motorbikes: import a vehicle, run OpenFOAM, and read Cd, Cl, Cm, downforce and the flow around it.**
 
-4D CASE CFD 0.2.6 · Windows 10 / 11 (64-bit) · Part of 4D CASE HYBRID X by 13STUDIO
+4D CASE CFD 0.2.8 · Windows 10 / 11 (64-bit) · Part of 4D CASE HYBRID X by 13STUDIO
 
 ## Overview
 

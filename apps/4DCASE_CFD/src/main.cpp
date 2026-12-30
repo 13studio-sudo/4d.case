@@ -9,6 +9,7 @@
 #include "app/App.h"
 #include "app/Theme.h"
 #include "app/Util.h"
+#include "ui3d/C4dWindow.h"
 #include <imgui.h>
 #include <imgui_impl_opengl3.h>
 #include <imgui_impl_win32.h>
@@ -52,6 +53,7 @@ static LONG WINAPI crashHandler(EXCEPTION_POINTERS* e) {
 }
 
 static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    LRESULT kept; if (c4dwin::keepOnScreen(hwnd, msg, wp, lp, kept)) return kept;
     switch (msg) {
         case WM_SYSCOMMAND:
             // a lone Alt press would start the (invisible) window menu loop: Windows then holds the UI thread until the

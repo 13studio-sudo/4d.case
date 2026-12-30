@@ -86,7 +86,7 @@ public:
     bool byScript = false;                // a command from the local server is being carried out
     void importInteractive(const std::string& path);                 // pop-out with options first (UI)
     void openInteractive(const std::string& path);                   // .case → open + orientation pop-out; others → import
-    bool exportFile(const std::string& path, bool selectionOnly = false);
+    bool exportFile(const std::string& path, bool selectionOnly = false, double quality = 0.8);   // quality of stl and obj; 0 = the mesh on the screen
     bool exportDrawing(const std::string& path);
     json drawing(json spec);                                         // JSON drawing description -> report
 
@@ -194,6 +194,7 @@ public:
     void groupRepath(const std::string& from, const std::string& to);
     // screenshots never show the mouse-hover highlight: hover is suppressed until this time, and a shot waits for a clean frame
     double noHoverUntil = 0; bool lastFrameHoverFree = true;
+    std::vector<int> blinkBodies; double blinkFrom = -1;   // Find in browser: these rows blink with an amber frame (blinkFrom < 0: not drawn yet)
     int revealBody = -1;                            // double-clicked in the viewport: the browser opens Bodies and scrolls to it
     double spinStart = 0, spinUntil = 0; int spinFrames = 0;   // view.spin benchmark: orbit every frame, count frames
     bool suppressGizmo = false;                     // this press is a double-click on a form edge: the gizmo must not grab it

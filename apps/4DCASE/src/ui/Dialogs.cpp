@@ -17,6 +17,7 @@
 #include "imgui_internal.h"
 #include "io/IO.h"
 #include "kernel/Assembly.h"
+#include "kernel/Measure.h"
 #include <BRepGProp.hxx>
 #include <GProp_GProps.hxx>
 #include <Bnd_Box.hxx>
@@ -500,7 +501,7 @@ void bomWindow(App& app) {
         ImGui::TableHeadersRow();
         for (auto& b : st.bodies) {
             if (b.shape.IsNull()) continue;
-            GProp_GProps g; BRepGProp::VolumeProperties(b.shape, g);
+            GProp_GProps g; measure::volume(b.shape, g);
             double vol = std::fabs(g.Mass()) / 1000.0;
             auto it = app.doc().bodyProps.find(b.id);
             std::string mat = it != app.doc().bodyProps.end() ? it->second.material : "Steel";

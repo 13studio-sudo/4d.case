@@ -66,7 +66,9 @@ static void loopDialog(App& app) {
 // ================================================================ browser
 void browser(App& app) {
     ImGui::SetNextWindowSize(ImVec2(260, 500), ImGuiCond_FirstUseEver);
+    if (!app.blinkBodies.empty() && app.blinkFrom == -1) { ImGui::SetNextWindowFocus(); app.blinkFrom = -2; }      // Find in browser: in front when it shares a tab bar
     if (!ImGui::Begin("BROWSER", &S().showBrowser)) { ImGui::End(); return; }
+    if (app.blinkFrom >= 0 && ImGui::GetTime() - app.blinkFrom > 4) { app.blinkBodies.clear(); app.blinkFrom = -1; }
     Document& d = app.doc();
     const ModelState& st = app.displayState();
     float s = std::round(15 * S().uiScale);
@@ -85,7 +87,7 @@ void browser(App& app) {
         (void)def;
     };
     auto row = [&](const Sel& sel, const char* icon, const std::string& name, const std::string& visKey, bool vis, int featureId = -1) {
-        int idx = (int)curRows.size(); curRows.push_back(sel);
+        int idx = (int)curRows.size(); curRows.push_back(sel); const ImVec2 rowAt = ImGui::GetCursorScreenPos();
         if (!visKey.empty()) eye(visKey, vis, true); else { ImGui::Dummy(ImVec2(s + 4, s + 2)); ImGui::SameLine(0, 4); }
         ImVec2 p = ImGui::GetCursorScreenPos();
         bool selected = app.sel().count(sel) > 0;
@@ -111,6 +113,11 @@ void browser(App& app) {
         bool clickedRow = ImGui::Selectable(("      " + name).c_str(), selected, ImGuiSelectableFlags_AllowDoubleClick);
         if (sel.kind == PK::Body) { auto it = d.bodyProps.find(sel.owner); if (it != d.bodyProps.end() && !it->second.material.empty()) { const std::string& mt = it->second.material; float w = ImGui::CalcTextSize(mt.c_str()).x, x1 = ImGui::GetItemRectMax().x - 4, x0 = p.x + ImGui::CalcTextSize(("      " + name).c_str()).x + 14; if (x1 - w > x0) ImGui::GetWindowDrawList()->AddText(ImVec2(x1 - w, p.y), col("textDim"), mt.c_str()); if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("%s\n%s", name.c_str(), mt.c_str()); } }
         uiMark("browser:" + name);
+        if (sel.kind == PK::Body && std::find(app.blinkBodies.begin(), app.blinkBodies.end(), sel.owner) != app.blinkBodies.end()) {   // Find in browser: an amber frame around the eye and the name, on and off
+            if (app.blinkFrom < 0 && app.revealBody < 0) app.blinkFrom = ImGui::GetTime();      // from the moment the row is in view
+            if (app.blinkFrom >= 0) { const float w = std::max(2.f, std::round(2 * S().uiScale)); if (std::fmod(ImGui::GetTime() - app.blinkFrom, 0.7) < 0.42) ImGui::GetWindowDrawList()->AddRect(ImVec2(rowAt.x - 1, rowAt.y - 2), ImVec2(ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x, ImGui::GetItemRectMax().y + 1), IM_COL32(255, 176, 0, 255), 0, 0, w); }
+            app.requestRedraw();
+        }
         if (clickedRow) {
             ImGuiIO& io = ImGui::GetIO();
             if (io.KeyShift && anchor >= 0 && anchor < (int)rows.size()) {
@@ -127,7 +134,8 @@ void browser(App& app) {
             if (featureId >= 0 && ImGui::MenuItem("Edit")) app.editFeature(featureId);
             if (sel.kind == PK::Body) { if (ImGui::MenuItem("Rename")) { renamingBody = sel.owner; snprintf(renameBuf, sizeof renameBuf, "%s", name.c_str()); } uiMark("ctx:Rename"); }
             else if (featureId >= 0 && ImGui::MenuItem("Rename")) { renaming = featureId; snprintf(renameBuf, sizeof renameBuf, "%s", name.c_str()); }
-            if (!visKey.empty() && ImGui::MenuItem(vis ? "Hide" : "Show")) { d.setVisible(visKey, !vis); d.state(); }
+            if (sel.kind == PK::Body && vis) { if (ImGui::MenuItem("Hide", appKey("app.hide").c_str())) hideBodies(app, app.sel().count(sel) ? selectedBodyIds(app) : std::vector<int>{sel.owner}); }
+            else if (!visKey.empty() && ImGui::MenuItem(vis ? "Hide" : "Show")) { d.setVisible(visKey, !vis); d.state(); }
             if (sel.kind == PK::Body && ImGui::MenuItem("Show only")) {
                 // the selected bodies when this row is one of them, else this body
                 std::vector<int> keep = app.sel().count(sel) ? selectedBodyIds(app) : std::vector<int>{sel.owner};
@@ -235,7 +243,16 @@ void browser(App& app) {
         }
         int reveal = app.revealBody; bool revealed = false;
         if (reveal >= 0 && !st.bodies.empty()) ImGui::SetNextItemOpen(true);
-        if (!st.bodies.empty() && ImGui::TreeNodeEx("Bodies", fl, "Bodies  (%d)", (int)st.bodies.size())) {
+        bool bodiesOpen = false;
+        if (!st.bodies.empty()) {
+            bodiesOpen = ImGui::TreeNodeEx("Bodies", fl, "Bodies  (%d)", (int)st.bodies.size()); uiMark("browser:node:Bodies");
+            if (ImGui::BeginPopupContextItem("##bodiesmenu")) {
+                bool off = false; for (auto& b : st.bodies) off |= !b.visible;
+                if (ImGui::MenuItem("Show all", nullptr, false, off)) { App* a = &app; app.deferred.push_back([a] { showAll(*a, true); }); }   // not while the rows are drawn
+                uiMark("ctx:Show all"); ImGui::EndPopup();
+            }
+        }
+        if (bodiesOpen) {
             auto groupOf = [&](int id) { auto it = d.bodyProps.find(id); return it == d.bodyProps.end() ? std::string() : it->second.group; };
             auto bodyRow = [&](const Body& b) {
                 row(Sel{PK::Body, b.id, 0}, b.surface ? "patch" : b.meshOnly ? "fsphere" : "body", b.name, "b:" + std::to_string(b.id), b.visible, -1);

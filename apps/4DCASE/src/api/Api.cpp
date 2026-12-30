@@ -10,6 +10,7 @@
 #include "app/TestRec.h"
 #include "app/Drive.h"
 #include "app/App.h"
+#include "ui/ShowOnly.h"
 #include "ui/UI.h"
 #include "kernel/Features.h"
 #include "kernel/Mesher.h"
@@ -26,6 +27,7 @@
 #include <map>
 #include <set>
 #include <sstream>
+#include "kernel/Measure.h"
 #include <BRepGProp.hxx>
 #include <GProp_GProps.hxx>
 #include <Bnd_Box.hxx>
@@ -61,7 +63,7 @@ static json profilesArg(App& a, const json& p) {
     json arr = json::array();
     if (p.contains("profiles") && p["profiles"].is_string()) {   // "largest" | "smallest" (by area)
         bool small = p["profiles"] == "smallest"; int best = -1; double ba = small ? 1e300 : -1;
-        for (size_t i = 0; i < so->profiles.size(); i++) { GProp_GProps g; BRepGProp::SurfaceProperties(so->profiles[i], g); if (small ? g.Mass() < ba : g.Mass() > ba) { ba = g.Mass(); best = (int)i; } }
+        for (size_t i = 0; i < so->profiles.size(); i++) { GProp_GProps g; measure::surface(so->profiles[i], g); if (small ? g.Mass() < ba : g.Mass() > ba) { ba = g.Mass(); best = (int)i; } }
         if (best >= 0) arr.push_back(profileRef(a.doc().state(), sk, best));
     } else if (p.contains("profiles") && p["profiles"].is_array()) { for (auto& i : p["profiles"]) arr.push_back(profileRef(a.doc().state(), sk, i.get<int>())); }
     else for (size_t i = 0; i < so->profiles.size(); i++) arr.push_back(profileRef(a.doc().state(), sk, (int)i));
@@ -204,32 +206,31 @@ static std::vector<Entry>& table() {
     add("body.list", "bodies with volume, bounds, group, color, material {fast: true = without volume and bounds}", {}, [](App& a, const json& p) {
         // volume and bounds of a big NURBS body take seconds; they are cached per shape (a body whose shape did not
         // change since the last call costs nothing), so scripts can list after every step
-        struct Geo { double vol; double bb[6]; int faces, edges; TopoDS_Shape keep; };   // keep: holds the TShape so its address is not reused
-        static std::map<const void*, Geo> cache;
+        // keep: holds the shape so that its address is not used again. The same part in another place has a line of its own (its bounds differ)
+        struct Geo { double vol = 0; double bb[6] = {0, 0, 0, 0, 0, 0}; int faces = 0, edges = 0; TopoDS_Shape keep; }; typedef std::pair<const void*, size_t> Key;
+        static std::map<Key, Geo> cache; auto keyOf = [](const TopoDS_Shape& x) { return Key(x.TShape().get(), (size_t)x.Location().HashCode()); };
+        auto known = [&](const TopoDS_Shape& x) { auto i = cache.find(keyOf(x)); return i != cache.end() && i->second.keep.IsSame(x) ? i : cache.end(); };
         bool fast = jget(p, "fast", false);
         json r = json::array();
-        std::set<const void*> seen;
+        std::set<Key> seen;
         if (!fast) {   // bodies not measured yet: all cores (200 bodies with blade rows: minutes on one)
-            std::vector<TopoDS_Shape> todo; std::set<const void*> k;
-            for (auto& b : a.doc().state().bodies) if (!b.shape.IsNull() && b.shape.Location().IsIdentity() && !cache.count(b.shape.TShape().get()) && k.insert(b.shape.TShape().get()).second) todo.push_back(b.shape);
+            std::vector<const Body*> todo; std::set<Key> k;
+            for (auto& b : a.doc().state().bodies) if (!b.shape.IsNull() && known(b.shape) == cache.end() && k.insert(keyOf(b.shape)).second) todo.push_back(&b);
             std::vector<Geo> res(todo.size()); std::vector<char> ok(todo.size(), 0); std::atomic<size_t> next{0}; std::vector<std::thread> th;
-            auto work = [&] { for (size_t i; (i = next++) < todo.size();) try { GProp_GProps gp; BRepGProp::VolumeProperties(todo[i], gp); Geo& g = res[i]; g.vol = gp.Mass(); Bnd_Box bb; BRepBndLib::Add(todo[i], bb); bb.Get(g.bb[0], g.bb[1], g.bb[2], g.bb[3], g.bb[4], g.bb[5]); g.keep = todo[i]; ok[i] = 1; } catch (...) {} };
+            auto work = [&] { for (size_t i; (i = next++) < todo.size();) try { GProp_GProps gp; measure::volume(todo[i]->shape, gp); Geo g; g.vol = gp.Mass(); Bnd_Box bb; BRepBndLib::Add(todo[i]->shape, bb); if (!bb.IsVoid()) bb.Get(g.bb[0], g.bb[1], g.bb[2], g.bb[3], g.bb[4], g.bb[5]); g.keep = todo[i]->shape; res[i] = g; ok[i] = 1; } catch (...) {} };
             if (todo.size() > 3) { for (unsigned i = 0; i < std::max(1u, std::min(16u, std::thread::hardware_concurrency())); i++) th.emplace_back(work); for (auto& t : th) t.join(); }
-            std::map<const void*, size_t> at; for (size_t i = 0; i < todo.size(); i++) if (ok[i]) at[todo[i].TShape().get()] = i;
-            for (auto& b : a.doc().state().bodies) { if (b.shape.IsNull()) continue; auto i = at.find(b.shape.TShape().get()); if (i == at.end() || cache.count(i->first)) continue; Geo g = res[i->second]; g.faces = b.topo().faces.Extent(); g.edges = b.topo().edges.Extent(); cache.emplace(i->first, g); }
+            for (size_t i = 0; i < todo.size(); i++) if (ok[i]) { res[i].faces = todo[i]->topo().faces.Extent(); res[i].edges = todo[i]->topo().edges.Extent(); cache[keyOf(todo[i]->shape)] = res[i]; }
         }
         for (auto& b : a.doc().state().bodies) {
             json o = {{"id", b.id}, {"name", b.name}, {"visible", b.visible}, {"surface", b.surface}, {"mesh", b.meshOnly}, {"feature", b.ownerFeature}};
             { auto it = a.doc().bodyProps.find(b.id); if (it != a.doc().bodyProps.end()) { if (!it->second.group.empty()) o["group"] = it->second.group; if (it->second.color.a > 0) o["color"] = {it->second.color.r, it->second.color.g, it->second.color.b}; if (!it->second.material.empty()) o["material"] = it->second.material; } }
             if (!b.shape.IsNull() && !fast) {
-                const void* key = b.shape.TShape().get();
-                seen.insert(key);
-                auto it = cache.find(key);
-                if (it == cache.end() || !b.shape.Location().IsIdentity()) {
-                    Geo g{}; GProp_GProps gp; BRepGProp::VolumeProperties(b.shape, gp); g.vol = gp.Mass();
-                    Bnd_Box bb; BRepBndLib::Add(b.shape, bb); bb.Get(g.bb[0], g.bb[1], g.bb[2], g.bb[3], g.bb[4], g.bb[5]);
-                    g.faces = b.topo().faces.Extent(); g.edges = b.topo().edges.Extent(); g.keep = b.shape;
-                    if (b.shape.Location().IsIdentity()) it = cache.emplace(key, g).first; else { o["volume_mm3"] = g.vol; o["bbox"] = {g.bb[0], g.bb[1], g.bb[2], g.bb[3], g.bb[4], g.bb[5]}; o["faces"] = g.faces; o["edges"] = g.edges; r.push_back(o); continue; }
+                const Key key = keyOf(b.shape); seen.insert(key);
+                auto it = known(b.shape);
+                if (it == cache.end()) {
+                    Geo g; GProp_GProps gp; measure::volume(b.shape, gp); g.vol = gp.Mass();
+                    Bnd_Box bb; BRepBndLib::Add(b.shape, bb); if (!bb.IsVoid()) bb.Get(g.bb[0], g.bb[1], g.bb[2], g.bb[3], g.bb[4], g.bb[5]);
+                    g.faces = b.topo().faces.Extent(); g.edges = b.topo().edges.Extent(); g.keep = b.shape; cache[key] = g; it = cache.find(key);
                 }
                 const Geo& g = it->second;
                 o["volume_mm3"] = g.vol; o["bbox"] = {g.bb[0], g.bb[1], g.bb[2], g.bb[3], g.bb[4], g.bb[5]}; o["faces"] = g.faces; o["edges"] = g.edges;
@@ -243,8 +244,12 @@ static std::vector<Entry>& table() {
         int id = p.at("id"); bool tog = jget(p, "toggle", false);
         const Body* b = a.doc().state().body(id); if (!b) throw std::runtime_error("no such body");
         bool on = tog ? !b->visible : jget(p, "on", true); a.doc().setVisible("b:" + std::to_string(id), on); a.doc().state(); return json{{"visible", on}}; });
+    add("body.find", "find a body in the browser: opens and scrolls to its row, which blinks with an amber frame {id}", {"id"}, [](App& a, const json& p) {
+        int id = p.at("id"); if (!a.doc().state().body(id)) throw std::runtime_error("no such body"); ui::findInBrowser(a, {id}); return json("ok"); });
+    add("body.show_all", "show every body", {}, [](App& a, const json&) { ui::showAll(a, true); return json("ok"); });
     add("body.props", "appearance/material {id | name, color:[r,g,b], material, opacity 0.05..1 (glass, lenses)}", {"id"}, [](App& a, const json& p) {
         int id = p.contains("name") ? bodyByName(a, p["name"]) : p.at("id").get<int>();
+        if (!a.doc().state().body(id)) throw std::runtime_error("no body with id " + std::to_string(id));
         auto& bp = a.doc().bodyProps[id];
         if (p.contains("color")) { auto c = p["color"]; bp.color = Col{c[0], c[1], c[2], 1}; }
         if (p.contains("material")) bp.material = p["material"];
@@ -309,9 +314,9 @@ static std::vector<Entry>& table() {
         int c = d.addCon(p.at("type"), p.at("refs").get<std::vector<int>>(), fval(p, "value", 0, p["type"] == "angle" ? ExprKind::Angle : ExprKind::Length));
         double err = d.solve(); a.sketchChanged(); return json{{"constraint", c}, {"residual", err}, {"dof", d.dof()}}; });
     add("sketch.get", "entities of the active sketch", {}, [](App& a, const json&) { if (!a.inSketch()) throw std::runtime_error("not in sketch mode"); return a.sketch()->data.toJson(); });
-    add("sketch.profiles", "profiles of a sketch {sketch}", {"sketch"}, [](App& a, const json& p) {
+    add("sketch.profiles", "profiles of a sketch {sketch} -> [{index, area, center: [x, y] in the sketch}]", {"sketch"}, [](App& a, const json& p) {
         int sk = lastSketch(a, p); const SketchObj* so = a.doc().state().sketch(sk); if (!so) throw std::runtime_error("no sketch");
-        json r = json::array(); for (size_t i = 0; i < so->profiles.size(); i++) { GProp_GProps g; BRepGProp::SurfaceProperties(so->profiles[i], g); r.push_back({{"index", i}, {"area", g.Mass()}}); }
+        json r = json::array(); for (size_t i = 0; i < so->profiles.size(); i++) { GProp_GProps g; measure::surface(so->profiles[i], g); gp_Pnt2d c = toSketch(so->plane, g.CentreOfMass()); r.push_back({{"index", i}, {"area", g.Mass()}, {"center", {c.X(), c.Y()}}}); }
         return json{{"sketch", sk}, {"profiles", r}}; });
 
     // ---------------- features (shortcuts)
@@ -339,7 +344,7 @@ static std::vector<Entry>& table() {
         for (int sk : sks) {
             const SketchObj* so = a.doc().state().sketch(sk); if (!so || so->profiles.empty()) throw std::runtime_error(strf("sketch %d has no closed profile", sk));
             int best = 0; double ba = -1;
-            for (size_t i = 0; i < so->profiles.size(); i++) { GProp_GProps g; BRepGProp::SurfaceProperties(so->profiles[i], g); if (g.Mass() > ba) { ba = g.Mass(); best = (int)i; } }
+            for (size_t i = 0; i < so->profiles.size(); i++) { GProp_GProps g; measure::surface(so->profiles[i], g); if (g.Mass() > ba) { ba = g.Mass(); best = (int)i; } }
             prof.push_back(profileRef(a.doc().state(), sk, best));
         }
         json q = {{"profiles", prof}, {"surface", jget(p, "surface", false)}, {"ruled", jget(p, "ruled", false)}, {"op", jget(p, "op", std::string("new"))}};
@@ -572,7 +577,7 @@ static std::vector<Entry>& table() {
                   {"rot", jget(p, "rot", 0.0)}, {"flipX", jget(p, "flipX", false)}, {"flipY", jget(p, "flipY", false)}, {"alpha", jget(p, "alpha", 0.6)}};
         return addF(a, "canvas", q, jget(p, "name", std::string()));
     });
-    add("import", "import a file {path, up: X|Y|Z (file orientation), units: mm|cm|m|in (STL/OBJ/FBX/BLEND; FBX/BLEND default: from file), ask: true = show the options pop-out}", {"path"}, [](App& a, const json& p) {
+    add("import", "import a file: step, iges, x_t (Parasolid text), brep, stl, obj, fbx, blend, dxf {path, up: X|Y|Z (file orientation), units: mm|cm|m|in (STL/OBJ/FBX/BLEND; FBX/BLEND default: from file), ask: true = show the options pop-out}", {"path"}, [](App& a, const json& p) {
         std::string path = p.at("path");
         if (jget(p, "ask", false)) { a.openInteractive(path); return json("asking"); }   // show the UI pop-out
         App::ImportOpts o = App::defaultImportOpts(fileExt(path));
@@ -583,7 +588,7 @@ static std::vector<Entry>& table() {
     add("work.state", "how far the opening of a large file is {on, title, stage, part 0..1, seconds}; answers also while the file is being read", {}, [](App&, const json&) { return json{{"on", false}}; });
     add("work.log", "the list of the opening box: one line for each step of the last opened file [{text, state: at work | OK | failed | canceled, note, seconds}]", {}, [](App&, const json&) { return json::array(); });
     add("work.cancel", "stop the opening of a large file; the design stays as it was", {}, [](App&, const json&) { return json{{"on", false}}; });
-    add("export", "export visible bodies {path} (.step .iges .stl .obj .brep)", {"path"}, [](App& a, const json& p) { if (!a.exportFile(p.at("path"), jget(p, "selection", false))) throw std::runtime_error("export failed"); return json{{"path", p["path"]}}; });
+    add("export", "export visible bodies {path, quality: 0..1 of .stl and .obj (0.8), 0 = the mesh on the screen, quick} (.step .iges .stl .obj .brep)", {"path"}, [](App& a, const json& p) { if (!a.exportFile(p.at("path"), jget(p, "selection", false), std::clamp(jget(p, "quality", 0.8), 0.0, 1.0))) throw std::runtime_error("export failed"); return json{{"path", p["path"]}}; });
     add("drawing", "engineering drawing {path | paths: [.pdf .svg .dxf], auto: {size, section, bom, iso, hidden, title, number, ...}} lays out one sheet by itself, or {path, sheets: [{size, scale, title, number, views: [...], tables, texts, arrange: [[...], [..., title]]}]} draws what you describe (arrange = even margins, always use it): "
         "sections, cutaways, details, dimensions, tolerances, balloons, parts lists (docs/DRAWING.md). Returns every measured value and warnings", {"path"}, [](App& a, const json& p) { json q = p; if (!q.contains("auto") && !q.contains("sheets") && !q.contains("views")) q["auto"] = json::object(); return a.drawing(q); });
     add("mesh.split", "split mesh bodies into pieces that do not touch each other {bodies: [ids | name:<body>]}", {"bodies"}, [](App& a, const json& p) { return addF(a, "meshsplit", {{"bodies", p.at("bodies")}}, a.doc().uniqueName("SplitMesh")); });
@@ -707,6 +712,7 @@ static std::vector<Entry>& table() {
         for (int cid : ids) { a.doc().setVisible("v:" + std::to_string(cid), on); n++; }
         a.doc().state(); a.requestRedraw(); return json{{"canvases", n}, {"visible", on}}; });
     add("body.rename", "rename a body {id, name}", {"id", "name"}, [](App& a, const json& p) {
+        if (!a.doc().state().body(p.at("id").get<int>())) throw std::runtime_error("no body with this id");
         a.doc().bodyProps[p.at("id").get<int>()].name = p.at("name").get<std::string>(); a.doc().dirty = true; a.doc().state(); return json("ok"); });
     add("body.group", "put bodies in a browser group (folder) {ids: [id] | names: [name] | id, group} (empty group = none)", {"group"}, [](App& a, const json& p) {
         std::vector<int> ids;

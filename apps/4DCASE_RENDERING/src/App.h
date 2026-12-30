@@ -223,6 +223,8 @@ public:
     std::string renderFolder() const;
     // borderless window (Window.cpp)
     bool maximized = false;
+    void guardWindow();      // from now on the window stays on the screen, whoever sizes it
+    void followScreen();     // each frame: a maximised window follows a change of the display
     void maximizeWindow(bool on);
     void beginWindowMove();
     void updateWindowResize();

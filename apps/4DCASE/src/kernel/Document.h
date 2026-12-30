@@ -98,6 +98,7 @@ public:
 
     std::string addBlob(const std::string& prefix, const std::string& data);
     static std::string blobKey(const std::string& prefix, const std::string& data);   // the name addBlob gives this data
+    static constexpr int farBody = 1000000000;      // numbers from here: a body whose own number was already taken (a pattern that grew past 100 later)
     int bodyIdFor(int fid, int k) const { return fid * 100 + k; }
 
     const std::vector<ModelState>& states() const { return cache; }   // the model after every feature (0 = empty)

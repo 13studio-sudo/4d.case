@@ -68,6 +68,8 @@
 #include <Message_Report.hxx>
 #include <Message_Alert.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
+#include <BRepTopAdaptor_FClass2d.hxx>
+#include <ShapeUpgrade_ShapeDivideClosed.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
 #include <BRepAlgoAPI_Common.hxx>
 #include <BRepAlgoAPI_Splitter.hxx>
@@ -83,6 +85,7 @@
 #include <ShapeAnalysis_FreeBounds.hxx>
 #include <ShapeFix_Shape.hxx>
 #include <BRepCheck_Analyzer.hxx>
+#include "kernel/Measure.h"
 #include <BRepGProp.hxx>
 #include <GProp_GProps.hxx>
 #include <Bnd_Box.hxx>
@@ -156,6 +159,7 @@ static void setShape(Body& b, const TopoDS_Shape& s) {
 
 Body& newBody(ModelState& st, Document& doc, Feature& f, int k, const TopoDS_Shape& s, const std::string& name) {
     Body b; b.id = doc.bodyIdFor(f.id, k); b.ownerFeature = f.id;
+    if (Body* ex = st.body(b.id)) if (ex->ownerFeature != f.id) b.id = Document::farBody + (f.id % 100000) * 10000 + k % 10000;      // never write over a body of another feature
     b.name = name.empty() ? strf("Body%d", ++st.bodyCounter) : name;
     setShape(b, s);
     // re-use slot if replay creates the same id twice
@@ -203,7 +207,56 @@ static TopoDS_Shape fixed(const TopoDS_Shape& s) {
     return fx->Shape();
 }
 
+// The kernel misses a cut that runs all the way round a closed face (a tyre cut flat, a turned vase): it then answers "nothing to cut" or
+// leaves half of the shape out, without an error. Points on the faces of both shapes show it: each must be inside, on or outside the result.
+static bool goesRound(const TopoDS_Face& f) {
+    BRepAdaptor_Surface q(f); const GeomAbs_SurfaceType t = q.GetType();
+    return t != GeomAbs_Plane && t != GeomAbs_Cylinder && t != GeomAbs_Cone && t != GeomAbs_Sphere && (q.IsUClosed() || q.IsVClosed());
+}
+static bool closedFace(const TopoDS_Shape& s) { for (TopExp_Explorer ex(s, TopAbs_FACE); ex.More(); ex.Next()) if (goesRound(TopoDS::Face(ex.Current()))) return true; return false; }
+static int faceCount(const TopoDS_Shape& s) { int n = 0; for (TopExp_Explorer ex(s, TopAbs_FACE); ex.More(); ex.Next()) n++; return n; }
+static std::vector<gp_Pnt> facePoints(const TopoDS_Shape& s) {      // those of the closed faces first
+    std::vector<gp_Pnt> out, rest; const int nf = faceCount(s), step = std::max(1, nf / 60), k = nf < 12 ? 3 : nf < 40 ? 2 : 1; int i = 0;
+    for (TopExp_Explorer ex(s, TopAbs_FACE); ex.More(); ex.Next()) {
+        const TopoDS_Face f = TopoDS::Face(ex.Current()); const bool round = goesRound(f); if (i++ % step && !round) continue; if (out.size() > 60) break;
+        try { double u0, u1, v0, v1; BRepTools::UVBounds(f, u0, u1, v0, v1); if (!(u1 > u0) || !(v1 > v0) || u1 - u0 > 1e50 || v1 - v0 > 1e50) continue;
+        BRepTopAdaptor_FClass2d in(f, 1e-7); BRepAdaptor_Surface q(f);
+        for (int a = 0; a < k; a++) for (int b = 0; b < k; b++) { gp_Pnt2d c(u0 + (u1 - u0) * (a + 0.47) / k, v0 + (v1 - v0) * (b + 0.53) / k); if (in.Perform(c) == TopAbs_IN) (round ? out : rest).push_back(q.Value(c.X(), c.Y())); }
+        } catch (...) {}
+    }
+    out.insert(out.end(), rest.begin(), rest.end()); return out;
+}
+static int wrongPoints(const TopoDS_Shape& a, const TopoDS_Shape& b, const std::string& op, const TopoDS_Shape& r, size_t most) {      // `most` points of each shape, spread over them. Never by the clock, so that a design always replays the same
+    const double tol = 1e-3; int bad = 0; const bool none = faceCount(r) == 0; BRepClass3d_SolidClassifier ca(a), cb(b), cr; if (!none) cr.Load(r);
+    auto at = [&](BRepClass3d_SolidClassifier& c, const gp_Pnt& p) { c.Perform(p, tol); return c.State(); };
+    auto look = [&](const std::vector<gp_Pnt>& pts, BRepClass3d_SolidClassifier& other, bool tool) {
+        for (size_t i = 0, n = std::min(most, pts.size()); i < n; i++) {
+            const gp_Pnt& p = pts[(2 * i + 1) * pts.size() / (2 * n)];
+            const TopAbs_State o = at(other, p); if (o != TopAbs_IN && o != TopAbs_OUT) continue;      // on both surfaces: says nothing
+            const bool in = o == TopAbs_IN, stays = op == "join" ? !in : op == "intersect" ? in : tool ? in : !in; const TopAbs_State now = none ? TopAbs_OUT : at(cr, p);
+            if ((now == TopAbs_ON) != stays) bad++;
+        }
+    };
+    look(facePoints(a), cb, false); look(facePoints(b), ca, true);
+    return bad;
+}
+static TopoDS_Shape boolTry(const TopoDS_Shape& a, const TopoDS_Shape& b, const std::string& op);
 static TopoDS_Shape boolOp(const TopoDS_Shape& a, const TopoDS_Shape& b, const std::string& op) {
+    TopoDS_Shape r = boolTry(a, b, op);
+    try {
+        const int na = faceCount(a), nb = faceCount(b); if (na + nb > 1200 || !bboxOverlap(a, b) || solidsOf(a).empty() || solidsOf(b).empty()) return r;
+        if (!closedFace(a) && !closedFace(b) && !(op == "cut" && faceCount(r) == na)) return r;
+        if (!wrongPoints(a, b, op, r, 5)) return r;      // a few points first: each one costs time on a freeform shape
+        int bad = wrongPoints(a, b, op, r, 60); if (bad < 2) return r;
+        auto split = [](const TopoDS_Shape& s) { ShapeUpgrade_ShapeDivideClosed d(s); d.SetNbSplitPoints(1); d.Perform(); Handle(ShapeFix_Shape) fx = new ShapeFix_Shape(d.Result()); fx->SetPrecision(1e-6); fx->SetMaxTolerance(1e-2); fx->Perform(); return fx->Shape(); };
+        const TopoDS_Shape sa = split(a), sb = split(b), q = boolTry(sa, sb, op); const int left = wrongPoints(a, b, op, q, 60);
+        if (left < bad) { Log::info("boolean %s: the first result was wrong at %d points, repeated with the closed faces split (%d left)", op.c_str(), bad, left); r = q; bad = left; }
+        if (bad >= 2) Log::warn("boolean %s: the result may be wrong, check it. Moving the tool a little can help", op.c_str());
+    } catch (const Standard_Failure&) {} catch (const std::exception&) {}
+    return r;
+}
+
+static TopoDS_Shape boolTry(const TopoDS_Shape& a, const TopoDS_Shape& b, const std::string& op) {
     if (a.IsNull() || b.IsNull()) throw std::runtime_error(op + " failed: one of the two shapes is empty");      // the repair below ends the program on an empty shape
     TopoDS_Shape r;
     std::string first;
@@ -302,7 +355,7 @@ bool planeOf(const ModelState& st, const json& ref, gp_Ax3& out) {
                 gp_Ax3 ax = pl.Position();
                 if (s.Orientation() == TopAbs_REVERSED) ax = gp_Ax3(ax.Location(), ax.Direction().Reversed(), ax.XDirection());
                 // origin at face centre for nicer sketch coordinates
-                GProp_GProps gp; BRepGProp::SurfaceProperties(s, gp);
+                GProp_GProps gp; measure::placeSurface(s, gp);
                 gp_Pnt c = gp.CentreOfMass();
                 gp_Vec v(ax.Location(), c);
                 gp_Pnt o = c.Translated(-gp_Vec(ax.Direction()) * v.Dot(gp_Vec(ax.Direction())));
@@ -380,7 +433,7 @@ bool pointOf(const ModelState& st, const json& ref, gp_Pnt& out) {
             if (c.GetType() == GeomAbs_Circle) { out = c.Circle().Location(); return true; }
             out = c.Value((c.FirstParameter() + c.LastParameter()) / 2); return true;
         }
-        GProp_GProps gp; BRepGProp::SurfaceProperties(s, gp); out = gp.CentreOfMass(); return true;
+        GProp_GProps gp; measure::placeSurface(s, gp); out = gp.CentreOfMass(); return true;
     }
     return false;
 }
@@ -399,7 +452,7 @@ std::vector<TopoDS_Face> profilesOf(const ModelState& st, const json& arr) {
         if (!so || so->profiles.empty()) continue;
         int i = jget(it, "i", -1);
         auto c = jget(it, "c", std::vector<double>());
-        auto centre = [](const TopoDS_Face& f) { GProp_GProps gp; BRepGProp::SurfaceProperties(f, gp); return gp.CentreOfMass(); };
+        auto centre = [](const TopoDS_Face& f) { GProp_GProps gp; measure::placeSurface(f, gp); return gp.CentreOfMass(); };
         if (c.size() >= 3) {
             gp_Pnt want(c[0], c[1], c[2]);
             int best = -1; double bd = 1e300;
@@ -415,7 +468,7 @@ json profileRef(const ModelState& st, int sketchFid, int idx) {
     json j = {{"sk", sketchFid}, {"i", idx}};
     const SketchObj* so = st.sketch(sketchFid);
     if (so && idx >= 0 && idx < (int)so->profiles.size()) {
-        GProp_GProps gp; BRepGProp::SurfaceProperties(so->profiles[idx], gp);
+        GProp_GProps gp; measure::placeSurface(so->profiles[idx], gp);
         gp_Pnt c = gp.CentreOfMass(); j["c"] = {c.X(), c.Y(), c.Z()}; j["a"] = gp.Mass();
     }
     return j;
@@ -819,7 +872,7 @@ static void exShell(Document& doc, ModelState& st, Feature& f) {
             TopoDS_Solid o, i; BRep_Builder bb;
             bb.MakeSolid(o); bb.Add(o, sb(1)); BRepLib::OrientClosedSolid(o);
             bb.MakeSolid(i); bb.Add(i, ss(1)); BRepLib::OrientClosedSolid(i);
-            GProp_GProps go, gi; BRepGProp::VolumeProperties(o, go); BRepGProp::VolumeProperties(i, gi);
+            GProp_GProps go, gi; measure::volume(o, go); measure::volume(i, gi);
             if (gi.Mass() < 1e-9 || gi.Mass() >= go.Mass()) throw std::runtime_error(inside ? noRoom : "shell failed");
             TopoDS_Solid two; bb.MakeSolid(two);
             for (TopoDS_Iterator it(o); it.More(); it.Next()) bb.Add(two, it.Value());
@@ -1172,7 +1225,7 @@ static void exCPlane(Document& doc, ModelState& st, Feature& f) {
     } else if (mode == "tangent") {
         TopoDS_Shape s = GeomRef::fromJson(ref(0).value("face", json())).resolve(st);
         if (s.IsNull()) throw std::runtime_error("select a cylindrical/conical face");
-        gp_Pnt at; if (!pointOf(st, ref(1), at)) { GProp_GProps gp; BRepGProp::SurfaceProperties(s, gp); at = gp.CentreOfMass(); }
+        gp_Pnt at; if (!pointOf(st, ref(1), at)) { GProp_GProps gp; measure::placeSurface(s, gp); at = gp.CentreOfMass(); }
         Handle(Geom_Surface) surf = BRep_Tool::Surface(TopoDS::Face(s));
         GeomAPI_ProjectPointOnSurf pp(at, surf);
         if (!pp.NbPoints()) throw std::runtime_error("projection failed");
@@ -1215,7 +1268,7 @@ static void exCAxis(Document& doc, ModelState& st, Feature& f) {
     if (mode == "cylinder" || mode == "edge") { if (!axisOf(st, ref(0), ax)) throw std::runtime_error("select a cylinder/cone/torus face or edge"); }
     else if (mode == "perpFace") {
         TopoDS_Shape s = GeomRef::fromJson(ref(0).value("face", json())).resolve(st); if (s.IsNull()) throw std::runtime_error("select a face");
-        gp_Pnt p; if (!pointOf(st, ref(1), p)) { GProp_GProps gp; BRepGProp::SurfaceProperties(s, gp); p = gp.CentreOfMass(); }
+        gp_Pnt p; if (!pointOf(st, ref(1), p)) { GProp_GProps gp; measure::placeSurface(s, gp); p = gp.CentreOfMass(); }
         ax = gp_Ax1(p, faceNormal(TopoDS::Face(s)));
     } else if (mode == "twoPlanes") {
         gp_Ax3 a, b; if (!planeOf(st, ref(0), a) || !planeOf(st, ref(1), b)) throw std::runtime_error("select two planes");
@@ -1440,7 +1493,7 @@ static void exTrim(Document& doc, ModelState& st, Feature& f) {
     std::set<int> drop;
     if (f.p.contains("remove")) for (auto& pp : f.p["remove"]) {
         gp_Pnt P(pp[0], pp[1], pp[2]); int best = -1; double bd = 1e300;
-        for (size_t i = 0; i < faces.size(); i++) { GProp_GProps gp; BRepGProp::SurfaceProperties(faces[i], gp); double d = gp.CentreOfMass().Distance(P); if (d < bd) { bd = d; best = (int)i; } }
+        for (size_t i = 0; i < faces.size(); i++) { GProp_GProps gp; measure::placeSurface(faces[i], gp); double d = gp.CentreOfMass().Distance(P); if (d < bd) { bd = d; best = (int)i; } }
         if (best >= 0) drop.insert(best);
     }
     std::vector<TopoDS_Shape> keep; for (size_t i = 0; i < faces.size(); i++) if (!drop.count((int)i)) keep.push_back(faces[i]);

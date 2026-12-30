@@ -1,3 +1,4 @@
+#include <windows.h>      // first: Open CASCADE switches off parts of it
 #include "io/Importer.h"
 
 #include <STEPCAFControl_Reader.hxx>
@@ -17,6 +18,7 @@
 #include <GProp_GProps.hxx>
 #include <Geom_RectangularTrimmedSurface.hxx>
 #include <ShapeAnalysis_FreeBounds.hxx>
+#include <ShapeBuild_ReShape.hxx>
 #include <ShapeFix_Edge.hxx>
 #include <ShapeFix_Face.hxx>
 #include <TopAbs.hxx>
@@ -58,10 +60,24 @@ std::string supportedImportFilter() {
 
 static std::string lower(std::string s) { for (auto& c : s) c = (char)std::tolower((unsigned char)c); return s; }
 
+static std::string codePageName(const std::string& raw) {
+    std::vector<UINT> pages{CP_UTF8}; const UINT own = GetACP(); if (own == 932 || own == 936 || own == 949 || own == 950) pages.push_back(own);
+    for (UINT p : {950u, 936u, 932u, 1252u}) pages.push_back(p);
+    for (UINT p : pages) {
+        const int n = MultiByteToWideChar(p, MB_ERR_INVALID_CHARS, raw.data(), (int)raw.size(), nullptr, 0); if (n <= 0) continue;
+        std::wstring w(n, 0); MultiByteToWideChar(p, 0, raw.data(), (int)raw.size(), w.data(), n);
+        const int m = WideCharToMultiByte(CP_UTF8, 0, w.data(), n, nullptr, 0, nullptr, nullptr); std::string s(m, 0); WideCharToMultiByte(CP_UTF8, 0, w.data(), n, s.data(), m, nullptr, nullptr); return s;
+    }
+    return "Part";
+}
 static std::string labelName(const TDF_Label& l) {
     Handle(TDataStd_Name) n;
     if (!l.IsNull() && l.FindAttribute(TDataStd_Name::GetID(), n)) {
-        TCollection_AsciiString a(n->Get());
+        // Asian versions of other programs write names in the code page of Windows (Big5, GBK, Shift-JIS): then every "letter" is one byte of it
+        const TCollection_ExtendedString& w = n->Get(); bool bytes = true, pair = false; std::string raw;
+        for (int i = 1; i <= w.Length() && bytes; i++) { const int c = w.Value(i); bytes = c < 256; raw += (char)(unsigned char)c; if (i > 1 && c >= 128 && w.Value(i - 1) >= 128) pair = true; }
+        if (bytes && pair) return codePageName(raw);
+        TCollection_AsciiString a(w);
         return a.ToCString();
     }
     return {};
@@ -81,7 +97,7 @@ static double meshArea(const TopoDS_Shape& s) {
     }
     return sum;
 }
-static double exactArea(const TopoDS_Shape& s) { GProp_GProps g; BRepGProp::SurfaceProperties(s, g); return std::abs(g.Mass()); }
+static double exactArea(const TopoDS_Shape& s) { GProp_GProps g; BRepGProp::SurfaceProperties(s, g, 1e-4); return std::abs(g.Mass()); }
 static bool meshFits(double mesh, double exact) { return std::abs(mesh - exact) <= 0.25 * exact + 0.02; }   // mm2
 
 // A face around a cylinder, cone or ring whose edge loop runs the wrong way (STEP files of mirrored parts): take the seam and the
@@ -117,9 +133,11 @@ static TopoDS_Shape rebuildFace(const TopoDS_Face& face, double defl, double ang
     ShapeFix_Edge fe;
     for (TopExp_Explorer x(nf, TopAbs_EDGE); x.More(); x.Next()) fe.FixAddPCurve(TopoDS::Edge(x.Current()), nf, Standard_False, Precision::Confusion());
     Handle(ShapeFix_Face) fix = new ShapeFix_Face(nf);
+    fix->SetContext(new ShapeBuild_ReShape);     // without it the repair of a cone tip ends the program
     fix->FixAddNaturalBoundMode() = 0;
     fix->Perform();
-    TopoDS_Shape r = fix->Face();
+    TopoDS_Shape r = fix->Result();
+    if (r.IsNull() || r.ShapeType() != TopAbs_FACE) r = fix->Face();
     if (r.IsNull() || !BRepCheck_Analyzer(r).IsValid()) return {};
     BRepMesh_IncrementalMesh mesher(r, defl, Standard_False, ang, Standard_False);
     const double m = meshArea(r);

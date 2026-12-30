@@ -13,6 +13,7 @@
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepBndLib.hxx>
+#include "kernel/Measure.h"
 #include <BRepGProp.hxx>
 #include <BRepLib_ToolTriangulatedShape.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
@@ -109,7 +110,7 @@ json drawSheets(const std::vector<DrawBody>& bodies, const json& spec, char up, 
             if (!apart && (v.lo.x < 20 || v.lo.y < 10 || v.hi.x > sh.w - 10 || v.hi.y > sh.h - 10)) c.warn.push_back("view " + v.id + " leaves the frame of sheet " + std::to_string(s + 1));
             v.z.clear(); v.z.shrink_to_fit(); v.id2.clear(); v.id2.shrink_to_fit();
         }
-        double mass = 0; if (gets(J, "mass") == "auto") for (int i : shown) if (!bodies[i].shape.IsNull()) { double rho = get(J, "density", (double)bodies[i].density); if (rho <= 0) continue; GProp_GProps g; BRepGProp::VolumeProperties(bodies[i].shape, g); mass += g.Mass() * rho * 1e-6; }
+        double mass = 0; if (gets(J, "mass") == "auto") for (int i : shown) if (!bodies[i].shape.IsNull()) { double rho = get(J, "density", (double)bodies[i].density); if (rho <= 0) continue; GProp_GProps g; measure::volume(bodies[i].shape, g); mass += g.Mass() * rho * 1e-6; }
         auto tableAt = [&](Sheet& sh, json t) { if (even || t.contains("shift")) { t["at"] = {100, 300}; if (!even) { P2 q = p2(t["shift"]); t["at"] = {100 + q.x, 300 + q.y}; } } try { table(c, sh, t, get(t, "text", th)); } catch (const std::exception& e) { c.warn.push_back(std::string("table: ") + e.what()); } };
         auto textAt = [&](Sheet& sh, json t) { if (even || t.contains("shift")) { t["at"] = {100, 300}; if (!even) { P2 q = p2(t["shift"]); t["at"] = {100 + q.x, 300 + q.y}; } } try { P2 p = p2(t.at("at")); double h = get(t, "h", th); int k = 0; for (auto& q : split(t.at("text").get<std::string>(), '\n')) sh.texts.push_back({p.x, p.y - h * 1.75 * k++, h, q, get(t, "anchor", 0), 0, get(t, "title", false)}); } catch (const std::exception& e) { c.warn.push_back(std::string("text: ") + e.what()); } };
         if (even) {

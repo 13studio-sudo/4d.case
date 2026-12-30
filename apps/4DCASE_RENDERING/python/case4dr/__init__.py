@@ -17,7 +17,7 @@ import os
 import socket
 import time
 
-__version__ = "0.2.6"
+__version__ = "0.2.8"
 DEFAULT_PORT = int(os.environ.get("CASE4DR_PORT", "47410"))
 
 

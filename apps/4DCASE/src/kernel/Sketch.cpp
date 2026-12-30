@@ -21,6 +21,7 @@
 #include <TColStd_Array1OfInteger.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
+#include "kernel/Measure.h"
 #include <BRepGProp.hxx>
 #include <GProp_GProps.hxx>
 #include <Bnd_Box.hxx>
@@ -566,7 +567,7 @@ std::vector<TopoDS_Face> skProfiles(const SketchData& sk, const gp_Ax3& pl) {
             gp_Pnt2d lo = toSketch(pl, gp_Pnt(a0, b0, c0)), hi = toSketch(pl, gp_Pnt(a1, b1, c1));
             double ext = std::max({std::fabs(lo.X()), std::fabs(lo.Y()), std::fabs(hi.X()), std::fabs(hi.Y())});
             if (ext > L * 0.98) continue;
-            GProp_GProps gp; BRepGProp::SurfaceProperties(f, gp);
+            GProp_GProps gp; measure::placeSurface(f, gp);
             items.push_back({f, gp.Mass(), toSketch(pl, gp.CentreOfMass())});
         }
         std::sort(items.begin(), items.end(), [](const Item& a, const Item& b) {

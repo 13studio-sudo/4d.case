@@ -8,6 +8,7 @@ Claude is a trademark of Anthropic, PBC. KeyShot is a trademark of Luxion; this 
 | Component | Use | License | Source |
 |---|---|---|---|
 | Open CASCADE Technology 7.9 | STEP / IGES / glTF / OBJ / STL import, tessellation (DLLs in bin\) | LGPL 2.1 + OCCT exception | https://github.com/Open-Cascade-SAS/OCCT |
+| Open CASCADE Technology 7.9.3, two source files | the test "is a point inside a solid", compiled again because the packaged library has it wrong (source: third_party/occt_fix) | LGPL 2.1 + OCCT exception | https://github.com/Open-Cascade-SAS/OCCT |
 | Intel Open Image Denoise 2.3 | denoiser | Apache 2.0 | https://github.com/RenderKit/oidn |
 | tinybvh | BVH construction, GPU traversal layout | MIT | https://github.com/jbikker/tinybvh |
 | Blender 4.5 LTS (Cycles) | final-frame rendering (blender\ folder, unmodified) | GPL 3 (Cycles: Apache 2.0) | https://www.blender.org |

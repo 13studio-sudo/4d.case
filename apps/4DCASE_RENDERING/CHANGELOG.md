@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.8 (30 December 2026)
+
+- The window stays on the screen when a script or an MCP helper sizes it. Before, it took any size: a request for 3840 x 2160 became 5760 x 3240 at a display scale of 150%, and a larger request became 4 times the screen. Moving and sizing by hand stays free, and hidden windows (background mode, films) keep any size.
+- The window comes back to the screen after a change of the display or its scale. A maximised window follows the new size.
+- When a script gives a maximised window another size, the title bar offers Maximise again.
+
+## 0.2.7 (30 December 2026)
+
+- The title bar buttons say what they do when the pointer is on them: Minimise, Maximise or Restore Down, Close.
+- STEP files with Chinese, Japanese or Korean part names in the code page of Windows show these names.
+- The app closed without a word while it repaired a cone-shaped face of a large STEP assembly. It opens now: a motorcycle of 986 parts in 47 seconds.
+- An error in the packaged Open CASCADE library could stop the import of a large IGES assembly. The app brings a repaired copy of that function (`third_party/occt_fix`).
+- All other changes of this version are in 4D CASE.
+
 ## 0.2.6 (29 December 2026)
 
 - Same version number as the other apps. The changes of this version are in 4D CASE.

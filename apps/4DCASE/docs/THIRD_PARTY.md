@@ -5,6 +5,7 @@ See [CREDITS.md](../CREDITS.md) for the full list with sources, the thanks and t
 | Component | Use | License |
 |---|---|---|
 | Open CASCADE Technology (7.6 cross build, 7.9 MSYS2 build) | geometry kernel, STEP/IGES, HLR (DLLs in bin/) | LGPL 2.1 with OCCT exception |
+| Open CASCADE Technology 7.9.3, two source files in `third_party/occt_fix` | replaces one function that is compiled wrongly in the MSYS2 library | LGPL 2.1 with OCCT exception |
 | Dear ImGui 1.93 (docking) + stack layout | UI | MIT |
 | ImGuizmo | move / edit-form gizmos | MIT |
 | glad | OpenGL loader | MIT |

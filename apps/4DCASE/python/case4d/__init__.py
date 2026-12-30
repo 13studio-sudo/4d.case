@@ -22,7 +22,7 @@ import socket
 import itertools
 import time
 
-__version__ = "0.2.6"
+__version__ = "0.2.8"
 DEFAULT_PORT = int(os.environ.get("CASE4D_PORT", "47400"))
 
 

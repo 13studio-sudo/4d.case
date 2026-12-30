@@ -1,4 +1,5 @@
 #ifdef _WIN32
+#include "ui/suite/C4dWindow.h"
 #include <windows.h>
 #include <io.h>
 #include <fcntl.h>
@@ -46,6 +47,7 @@ static std::string U(const std::wstring& w) {
 }
 
 static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
+    LRESULT kept; if (c4dwin::keepOnScreen(h, msg, wp, lp, kept)) return kept;
     if (ImGui_ImplWin32_WndProcHandler(h, msg, wp, lp)) return 1;
     switch (msg) {
     case WM_NCCALCSIZE:

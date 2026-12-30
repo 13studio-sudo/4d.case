@@ -68,6 +68,7 @@
 #include <BRepFilletAPI_MakeFillet.hxx>
 #include <BRepFilletAPI_MakeChamfer.hxx>
 #include <BRepCheck_Analyzer.hxx>
+#include "kernel/Measure.h"
 #include <BRepGProp.hxx>
 #include <GProp_GProps.hxx>
 #include <BRepLProp_SLProps.hxx>
@@ -129,15 +130,19 @@ static TopoDS_Shape unify(const TopoDS_Shape& s) {
 }
 // OCCT can answer "done, no errors" and hand back the body with cuts missing (seen with 17 cutters on a free-form body, 22 Dec 2026).
 // Test: a point just inside a cutter that was inside the body must not be inside the result.
+// the quick measure on purpose: it gives the same number for the same shape, so "nothing changed" can be told; the exact one differs in the fifth digit
 static double volumeOf(const TopoDS_Shape& s) { GProp_GProps g; BRepGProp::VolumeProperties(s, g); return g.Mass(); }
 static int lostCut(const TopoDS_Shape& a, const TopoDS_Shape& r, const vector<TopoDS_Shape>& tools) {
     bool free = false; for (TopExp_Explorer ex(a, TopAbs_FACE); ex.More() && !free; ex.Next()) { auto t = BRepAdaptor_Surface(TopoDS::Face(ex.Current()), false).GetType(); free = t == GeomAbs_BSplineSurface || t == GeomAbs_BezierSurface; }
-    if (!free) { double va = volumeOf(a); if (tools.size() < 6 && std::fabs(volumeOf(r) - va) > 1e-7 * std::fabs(va)) return -1; }      // simple bodies with few cuts: only when nothing changed at all; large batches are tested cut by cut
-    BRepClass3d_SolidClassifier ca(a), cr(r);
+    if (!free && tools.size() < 6) { double vt = 0; for (auto& t : tools) vt += std::fabs(volumeOf(t)); if (volumeOf(a) - volumeOf(r) > 0.01 * vt) return -1; }      // simple bodies with few cuts: tested only when next to nothing was taken away; large batches are tested cut by cut
+    Bnd_Box box; BRepBndLib::Add(a, box, false);      // the kernel can call a point far outside a freeform body "inside": such points are left out
+    BRepClass3d_SolidClassifier ca(a), cr(r); auto in = [](BRepClass3d_SolidClassifier& c, const gp_Pnt& p) { c.Perform(p, 1e-6); return c.State() == TopAbs_IN; };
     for (size_t i = 0; i < tools.size(); i++) { BRepClass3d_SolidClassifier ct(tools[i]); int n = 0;
-        for (TopExp_Explorer ex(tools[i], TopAbs_FACE); ex.More() && n < 12; ex.Next()) { const TopoDS_Face f = TopoDS::Face(ex.Current()); double u0, u1, v0, v1; BRepTools::UVBounds(f, u0, u1, v0, v1); BRepAdaptor_Surface sf(f);
-            for (double k : {0.5, 0.23}) { gp_Pnt q; gp_Vec du, dv; sf.D1(u0 + (u1 - u0) * k, v0 + (v1 - v0) * (1 - k * 0.9), q, du, dv); gp_Vec nn = du.Crossed(dv); if (nn.Magnitude() < 1e-12) continue; nn.Normalize();
-                for (double d : {0.15, -0.15}) { gp_Pnt w = q.Translated(nn * d); ct.Perform(w, 1e-6); if (ct.State() != TopAbs_IN) continue; n++; ca.Perform(w, 1e-6); if (ca.State() != TopAbs_IN) continue; cr.Perform(w, 1e-6); if (cr.State() == TopAbs_IN) return (int)i; } } } }
+        for (TopExp_Explorer ex(tools[i], TopAbs_FACE); ex.More() && n < 24; ex.Next()) { const TopoDS_Face f = TopoDS::Face(ex.Current()); double u0, u1, v0, v1; BRepTools::UVBounds(f, u0, u1, v0, v1); BRepAdaptor_Surface sf(f);
+            for (double k : {0.5, 0.23, 0.97, 0.1}) {      // the last two: near the ends of a wall, a long cutter often reaches into the body with its end only
+                gp_Pnt q; gp_Vec du, dv; sf.D1(u0 + (u1 - u0) * k, v0 + (v1 - v0) * (1 - k * 0.9), q, du, dv); gp_Vec nn = du.Crossed(dv); if (nn.Magnitude() < 1e-12) continue; nn.Normalize();
+                for (double d : {0.15, -0.15}) { gp_Pnt w = q.Translated(nn * d); if (box.IsOut(w) || !in(ct, w)) continue; n++; if (!in(ca, w) || !in(cr, w)) continue;
+                    const gp_Pnt w2 = w.Translated(gp_Vec(0.031, -0.047, 0.023)); if (in(ct, w2) && in(ca, w2) && in(cr, w2)) return (int)i; } } } }
     return -1;
 }
 static TopoDS_Shape boolMany(const TopoDS_Shape& a, const vector<TopoDS_Shape>& tools, int op, bool last = false) {

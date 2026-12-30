@@ -5,6 +5,7 @@
 #endif
 #include "app/App.h"
 #include "ui/UI.h"
+#include "ui/ShowOnly.h"
 #include "ui/suite/C4dSuite.h"
 #include "io/IO.h"
 #include "io/Sheet.h"
@@ -396,7 +397,7 @@ const std::vector<AppShortcut>& appShortcuts() {
         {"app.new", "New design", "Ctrl+N"}, {"app.open", "Open", "Ctrl+O"}, {"app.close", "Close design tab", "Ctrl+W"},
         {"app.fit", "Zoom to fit", "F6"}, {"app.fullscreen", "Full screen", "Ctrl+Shift+F"}, {"app.record", "Screen recording", "Ctrl+Shift+R"},
         {"app.command", "Command line", "`"}, {"app.search", "Toolbox search", "S"}, {"app.addins", "Scripts and add-ins", "Shift+S"},
-        {"app.visibility", "Show / hide selected bodies", "V"}, {"app.group", "Group selected bodies", "Ctrl+G"}, {"app.tutorial", "Tutorial", ""}};
+        {"app.visibility", "Show / hide selected bodies", "V"}, {"app.hide", "Hide selected bodies", "H"}, {"app.group", "Group selected bodies", "Ctrl+G"}, {"app.tutorial", "Tutorial", ""}};
     return v;
 }
 
@@ -423,7 +424,7 @@ void App::handleShortcuts() {
     if (K("app.save")) { saveDoc(false); return; }
     if (K("app.saveAs")) { saveDoc(true); return; }
     if (K("app.new")) { newTab(); return; }
-    if (K("app.open")) { std::string p = plat::openDialog("4D CASE design|*.case|All supported|*.case;*.step;*.stp;*.iges;*.igs;*.stl;*.obj;*.fbx;*.blend;*.dxf;*.dwg", "Open"); if (!p.empty()) deferred.push_back([this, p] { openInteractive(p); }); return; }
+    if (K("app.open")) { std::string p = plat::openDialog("4D CASE design|*.case|All supported|*.case;*.step;*.stp;*.iges;*.igs;*.x_t;*.xmt_txt;*.brep;*.stl;*.obj;*.fbx;*.blend;*.dxf;*.dwg", "Open"); if (!p.empty()) deferred.push_back([this, p] { openInteractive(p); }); return; }
     if (K("app.close")) { closeTab(active); return; }
     if (K("app.fullscreen")) { plat::setFullscreen(!plat::isFullscreen()); return; }
     if (K("app.record")) { if (Recorder::active()) Recorder::stop(); else Recorder::start(Paths::videos()); return; }
@@ -478,6 +479,7 @@ void App::handleShortcuts() {
     if (K("app.visibility")) {   // toggle visibility of selected bodies
         auto ids = selectedBodies(); if (!ids.empty()) { for (int id : ids) call("body.visible", {{"id", id}, {"toggle", true}}); return; }
     }
+    if (K("app.hide") && !ui::selectedBodyIds(*this).empty()) { ui::hideBodies(*this, ui::selectedBodyIds(*this)); return; }
     if (T("sk.construction") && inSketch()) { runAction("sk.construction"); return; }
     if (T("so.delete")) { runAction("so.delete"); return; }
     for (auto& d : toolDefs()) {
@@ -635,14 +637,13 @@ static bool axisRadio(const char* label, const char* id, char& axis) {
 
 void App::importInteractive(const std::string& path) {
     std::string e = fileExt(path);
-    // proprietary kernels: say so up front instead of a log line after the options dialog
-    if (e == "x_t" || e == "x_b" || e == "xmt_txt" || e == "xmt_bin" || e == "sldprt" || e == "sldasm" || e == "ipt" || e == "prt") {
+    // closed formats: say so up front instead of a log line after the options dialog
+    if (e == "x_b" || e == "xmt_bin" || e == "sldprt" || e == "sldasm" || e == "ipt" || e == "prt") {
         bool ps = e[0] == 'x';
-        ask(ps ? "PARASOLID FILE" : "NATIVE CAD FILE",
-            std::string(ps ? "Parasolid (.x_t / .x_b) is a proprietary format of the Parasolid kernel (Siemens). "
-                             "There is no free reader for it - the Open CASCADE Parasolid importer is a paid component - so 4D CASE cannot open it."
+        ask(ps ? "BINARY PARASOLID FILE" : "NATIVE CAD FILE",
+            std::string(ps ? "This is a binary Parasolid file (.x_b). 4D CASE reads the text form of Parasolid (.x_t)."
                            : "This is a native file of another CAD program; its format is closed, so 4D CASE cannot read it.") +
-            "\n\nIn the program that made the file, export STEP (.step / .stp), or IGES, and open that here: STEP keeps the exact solid geometry.",
+            "\n\nIn the program that made the file, export STEP (.step / .stp), Parasolid text (.x_t) or IGES, and open that here: STEP and .x_t keep the exact solid geometry.",
             {"OK"}, [](int) {});
         return;
     }
@@ -795,13 +796,13 @@ bool App::importFile(const std::string& path, const ImportOpts& opt) {
     return true;
 }
 
-bool App::exportFile(const std::string& path, bool selectionOnly) {
+bool App::exportFile(const std::string& path, bool selectionOnly, double quality) {
     std::vector<const Body*> bodies;
     const ModelState& st = doc().state();
     auto ids = selectionOnly ? selectedBodies() : std::vector<int>();
     for (auto& b : st.bodies) if (b.visible && (ids.empty() || std::find(ids.begin(), ids.end(), b.id) != ids.end())) bodies.push_back(&b);
     std::string err;
-    if (!io::exportFile(path, bodies, err)) { Log::error("Export failed: %s", err.c_str()); return false; }
+    if (!io::exportFile(path, bodies, err, quality)) { Log::error("Export failed: %s", err.c_str()); return false; }
     Log::info("Exported %d bodies to %s", (int)bodies.size(), path.c_str());
     return true;
 }

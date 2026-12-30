@@ -33,6 +33,7 @@
 #include <Geom_BSplineSurface.hxx>
 #include <Geom_BezierSurface.hxx>
 #include <BRepAdaptor_Surface.hxx>
+#include "kernel/Measure.h"
 #include <BRepGProp.hxx>
 #include <GProp_GProps.hxx>
 #include <BRepTopAdaptor_FClass2d.hxx>
@@ -128,21 +129,34 @@ static double triArea(const TopoDS_Face& f) {
 // Beside a very small radius the boundary points of a large face can touch: BRepMesh then leaves out a piece of the face (a black
 // gap in the picture) or the whole face. Every face is measured against its true area, a wrong one is meshed again by itself.
 static std::map<int, TopoDS_Face> healFaces(const TopTools_IndexedMapOfShape& faces, double lin, double ang, const char* who) {
-    std::map<int, TopoDS_Face> out; int bad = 0, left = 0; double lost = 0;
+    struct Bad { int fi; TopoDS_Face f; double A, tol, best; bool got = false; }; std::vector<Bad> bad;
     for (int fi = 1; fi <= faces.Extent(); fi++) {
-        TopoDS_Face f = TopoDS::Face(faces(fi)); GProp_GProps g; try { BRepGProp::SurfaceProperties(f, g); } catch (...) { continue; }
-        double A = std::fabs(g.Mass()), tol = A * (BRepAdaptor_Surface(f, false).GetType() == GeomAbs_Plane ? 0.004 : 0.03) + 0.01, e0 = std::fabs(triArea(f) - A), best = e0; if (e0 <= tol) continue;
-        bad++; static const double K[8][3] = {{1, 1, 0.02}, {0.5, 1, 0.02}, {0.25, 0.7, 0.02}, {1, 0.5, 0.05}, {0.1, 0.5, 0.05}, {2, 1.5, 0.02}, {0.05, 0.35, 0.1}, {4, 2, 0.02}};
+        TopoDS_Face f = TopoDS::Face(faces(fi)); GProp_GProps g; try { measure::surface(f, g); } catch (...) { continue; }
+        double A = std::fabs(g.Mass()), tol = A * (BRepAdaptor_Surface(f, false).GetType() == GeomAbs_Plane ? 0.004 : 0.03) + 0.01, e0 = std::fabs(triArea(f) - A); if (e0 <= tol) continue;
+        // edges the file itself only knows to a tenth of a millimeter: the area is not known better than tolerance x length, meshing again does not help
+        try { double strip = 0; for (TopExp_Explorer x(f, TopAbs_EDGE); x.More(); x.Next()) { const TopoDS_Edge& e = TopoDS::Edge(x.Current()); const double t = BRep_Tool::Tolerance(e); if (t < 1e-3 || BRep_Tool::Degenerated(e)) continue; GProp_GProps l; BRepGProp::LinearProperties(e, l); strip += t * l.Mass(); } tol += std::min(strip, 0.1 * A); if (e0 <= tol) continue; } catch (...) {}
+        bad.push_back({fi, f, A, tol, e0});
+    }
+    if (bad.empty()) return {};
+    // each on a copy of its own: several at the same time, as far as the machine has threads left
+    std::vector<TopoDS_Face> own(bad.size()), fixed(bad.size()); for (size_t i = 0; i < bad.size(); i++) try { own[i] = TopoDS::Face(BRepBuilderAPI_Copy(bad[i].f, true, false).Shape()); } catch (...) {}
+    std::atomic<size_t> nx{0}; auto run = [&] { for (size_t i; (i = nx++) < bad.size();) {
+        static const double K[9][3] = {{1, 1, 0.02}, {0.5, 1, 0.02}, {0.25, 0.7, 0.02}, {1, 0.5, 0.05}, {0.1, 0.5, 0.05}, {2, 1.5, 0.02}, {0.05, 0.35, 0.1}, {4, 2, 0.02}, {8, 3, 0.02}};
+        Bad& q = bad[i]; if (own[i].IsNull()) continue;
         for (auto& k : K) {
+            if (work::stopped()) break;
             try {
-                TopoDS_Face c = TopoDS::Face(BRepBuilderAPI_Copy(f, true, false).Shape()); IMeshTools_Parameters p; p.Deflection = p.DeflectionInterior = lin * k[0]; p.Angle = std::min(0.6, ang * k[1]); p.AngleInterior = p.Angle * 0.5;
+                TopoDS_Face c = TopoDS::Face(BRepBuilderAPI_Copy(own[i], true, false).Shape()); IMeshTools_Parameters p; p.Deflection = p.DeflectionInterior = lin * k[0]; p.Angle = std::min(0.6, ang * k[1]); p.AngleInterior = p.Angle * 0.5;
                 p.MinSize = lin * k[0] * k[2]; p.Relative = p.InParallel = Standard_False; p.InternalVerticesMode = Standard_True; p.ControlSurfaceDeflection = Standard_False; Handle(MeshBudget) b = new MeshBudget(2.0); BRepMesh_IncrementalMesh(c, p, b->Start());
-                double e = std::fabs(triArea(c) - A); if (e < best) { best = e; out[fi] = c; } if (e <= tol) break;
+                double e = std::fabs(triArea(c) - q.A); if (e < q.best) { q.best = e; q.got = true; fixed[i] = c; } if (e <= q.tol) break;
             } catch (...) {}
         }
-        if (best > tol) { left++; lost += best; }
-    }
-    if (bad) Log::info("mesh: %s: %d faces were not complete, %d still not (%.2f mm2)", who, bad, left, lost);
+    } };
+    static std::atomic<int> helpers{0}; const int most = std::max(1, (int)std::thread::hardware_concurrency() / 2); std::vector<std::thread> th;
+    for (size_t i = 1; i < bad.size(); i++) { if (helpers++ >= most) { helpers--; break; } th.emplace_back([&] { run(); helpers--; }); }
+    run(); for (auto& t : th) t.join();
+    std::map<int, TopoDS_Face> out; int left = 0; double lost = 0; for (size_t i = 0; i < bad.size(); i++) { if (bad[i].got) out[bad[i].fi] = fixed[i]; if (bad[i].best > bad[i].tol) { left++; lost += bad[i].best; } }
+    Log::info("mesh: %s: %d faces were not complete, %d still not (%.2f mm2)", who, (int)bad.size(), left, lost);
     return out;
 }
 
@@ -155,16 +169,9 @@ static void meshInto(MeshData& m, const TopoDS_Shape& s, const TopTools_IndexedM
         TopLoc_Location l; Handle(Poly_Triangulation) old = BRep_Tool::Triangulation(TopoDS::Face(faces(fi)), l);
         if (!old.IsNull() && old->Deflection() > lin * 1.5) { BRepTools::Clean(s); break; }
     }
-    // fine discretization can make the wires of a holed trimmed face touch (a panel-line gap next to a window):
-    // BRepMesh then meshes the face without its inner wires - the openings fill in. Check every holed face's
-    // triangulated area against its true area and re-mesh the body coarser until the holes stay open.
-    std::vector<std::pair<TopoDS_Face, double>> holed;
-    for (int fi = 1; fi <= faces.Extent(); fi++) {
-        TopoDS_Face f = TopoDS::Face(faces(fi)); int nw = 0;
-        for (TopExp_Explorer w(f, TopAbs_WIRE); w.More(); w.Next()) nw++;
-        if (nw > 1) { GProp_GProps g; BRepGProp::SurfaceProperties(f, g); holed.push_back({f, g.Mass()}); }
-    }
-    for (int attempt = 0; attempt < 4; attempt++) {
+    // fine discretization can make the wires of a holed trimmed face touch (a panel-line gap next to a window): BRepMesh then meshes the face
+    // without its inner wires - the openings fill in. healFaces below finds such a face by its area and repairs it alone.
+    {
         // interior angle finer than the boundary one: OCC fans long slivers out of trimmed edges otherwise, and
         // interpolated normals across slivers streak reflections (metal / zebra) on gently curved trimmed faces
         IMeshTools_Parameters mp;
@@ -199,21 +206,6 @@ static void meshInto(MeshData& m, const TopoDS_Shape& s, const TopTools_IndexedM
             mq.Angle = std::min(0.5, mq.Angle * 1.5); mq.AngleInterior = mq.Angle * 0.5;
         }
         if (!done) { Log::warn("display mesh: %s exceeded the time budget - meshed without surface control", who); BRepMesh_IncrementalMesh(s, plain); }
-        bool filled = false;
-        for (auto& h : holed) {
-            TopLoc_Location l; Handle(Poly_Triangulation) t = BRep_Tool::Triangulation(h.first, l);
-            if (t.IsNull()) continue;
-            double a = 0;
-            for (int k = 1; k <= t->NbTriangles(); k++) {
-                int i1, i2, i3; t->Triangle(k).Get(i1, i2, i3);
-                gp_Pnt A = t->Node(i1), B = t->Node(i2), C = t->Node(i3);
-                a += 0.5 * gp_Vec(A, B).Crossed(gp_Vec(A, C)).Magnitude();
-            }
-            if (a > h.second * 1.01 + 1.0) { filled = true; break; }
-        }
-        if (!filled) break;
-        Log::info("display mesh: %s openings filled at this quality - re-meshing coarser", who);
-        BRepTools::Clean(s); lin *= 2.0; ang = std::min(0.5, ang * 1.5);
     }
     const std::map<int, TopoDS_Face> heal = healFaces(faces, lin, ang, who);
     for (int fi = 1; fi <= faces.Extent(); fi++) {
@@ -345,12 +337,28 @@ void adoptMeshes(const std::vector<ReadyMesh>& v, double q) {
     for (auto& m : v) memo[m.shape.TShape().get()] = {m.shape, m.mesh, m.maps, ++tick};
 }
 
+static std::shared_ptr<MeshData> movedMesh(const MeshData& o, const gp_Trsf& T) {
+    auto m = std::make_shared<MeshData>(); m->pos = o.pos; m->nrm = o.nrm; m->idx = o.idx; m->triFace = o.triFace; m->edges = o.edges; m->verts = o.verts; m->nFaces = o.nFaces;
+    const gp_Mat R = T.VectorialPart(); const gp_XYZ d = T.TranslationPart();
+    auto put = [&](std::vector<float>& v, bool point) { for (size_t i = 0; i + 2 < v.size(); i += 3) { gp_XYZ p(v[i], v[i + 1], v[i + 2]); p.Multiply(R); if (point) p += d; v[i] = (float)p.X(); v[i + 1] = (float)p.Y(); v[i + 2] = (float)p.Z(); } };
+    put(m->pos, true); put(m->nrm, false); put(m->verts, true); for (auto& e : m->edges) put(e, true);
+    for (int k = 0; k < 3; k++) { m->bbMin[k] = 1e30f; m->bbMax[k] = -1e30f; }
+    auto box = [&](const std::vector<float>& v) { for (size_t i = 0; i + 2 < v.size(); i += 3) for (int k = 0; k < 3; k++) { m->bbMin[k] = std::min(m->bbMin[k], v[i + k]); m->bbMax[k] = std::max(m->bbMax[k], v[i + k]); } };
+    box(m->pos); for (auto& e : m->edges) box(e);
+    return m;
+}
+
 void ensureMesh(Body& b) {
     if (b.mesh || b.shape.IsNull()) return;
     // the same shape again (replay after a change elsewhere): the same display mesh
     if (quality != (float)S().meshQuality) { memo.clear(); quality = (float)S().meshQuality; }
     const void* key = b.shape.TShape().get(); auto it = memo.find(key);
     if (it != memo.end() && it->second.s.IsEqual(b.shape)) { b.mesh = it->second.m; b.maps = it->second.maps; it->second.used = ++tick; return; }
+    // the same part in another place (forty screws of one kind): its mesh moved there
+    if (it != memo.end() && it->second.s.Orientation() == b.shape.Orientation()) {
+        const gp_Trsf T = b.shape.Location().Transformation() * it->second.s.Location().Transformation().Inverted();
+        if (!T.IsNegative() && std::fabs(T.ScaleFactor() - 1) < 1e-9) { it->second.used = ++tick; b.mesh = movedMesh(*it->second.m, T); return; }
+    }
     Activity a("Meshing " + b.name);
     auto m = std::make_shared<MeshData>();
     const TopoMaps& t = b.topo();

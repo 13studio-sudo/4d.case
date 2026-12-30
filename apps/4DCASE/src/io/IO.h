@@ -1,5 +1,5 @@
 // 4D CASE — file import / export.
-//   3D import : step stp iges igs brep obj stl fbx blend  (x_t / sldprt: proprietary, see notes)
+//   3D import : step stp iges igs x_t brep obj stl fbx blend  (x_b / sldprt: closed, see notes)
 //   2D import : dxf dwg (dwg via external converter)
 //   3D export : step stp iges igs obj stl brep
 //   drawings  : pdf svg dxf, see Sheet.h

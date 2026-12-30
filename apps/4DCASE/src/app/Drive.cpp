@@ -17,6 +17,7 @@
 #include "imgui.h"
 #include "stb_image_write.h"
 #include <glad/glad.h>
+#include "kernel/Measure.h"
 #include <BRepGProp.hxx>
 #include <GProp_GProps.hxx>
 #include <filesystem>
@@ -260,7 +261,7 @@ static json resolveRefs(App& app, json p) {
         std::string how = p["sub"]; int best = 0; double ba = how == "smallest" ? 1e300 : -1;
         if (const SketchObj* so = app.doc().state().sketch(p["owner"].get<int>()))
             for (size_t i = 0; i < so->profiles.size(); i++) {
-                GProp_GProps g; BRepGProp::SurfaceProperties(so->profiles[i], g); double a = g.Mass();
+                GProp_GProps g; measure::placeSurface(so->profiles[i], g); double a = g.Mass();
                 if (how == "smallest" ? a < ba : a > ba) { ba = a; best = (int)i; }
             }
         p["sub"] = best;

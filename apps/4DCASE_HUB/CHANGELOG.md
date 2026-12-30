@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.8 (30 December 2026)
+
+- The window stays on the screen when a script or an MCP helper moves or sizes it, or when the display or its scale changes. Before, it could stand out over the edge. Moving and sizing by hand stays free, and hidden windows (background mode, films) keep any size.
+
+## 0.2.7 (30 December 2026)
+
+- The title bar shows two squares (Restore Down) while the window is maximised. Before, it always showed one square.
+- The title bar buttons say what they do when the pointer is on them.
+- All other changes of this version are in 4D CASE.
+
 ## 0.2.6 (29 December 2026)
 
 - Same version number as the other apps. The changes of this version are in 4D CASE.

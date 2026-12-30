@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.2.8 (30 December 2026)
+
+- The window stays on the screen when a script or an MCP helper moves or sizes it, or when the display or its scale changes. Before, it could stand out over the edge. Moving and sizing by hand stays free, and hidden windows (background mode, films) keep any size.
+
+## 0.2.7 (30 December 2026)
+
+- Parasolid text files (`.x_t`) open. The reader is our own: parts, names and places come in as in the file, and the faces are exact, so the parts can be edited. Binary Parasolid (`.x_b`) does not open: save it as `.x_t` or STEP.
+- Find in browser: the row of the part blinks with an amber frame, eye included. New command `body.find`.
+- Right-click on a part: Hide, with the key H. The key can be changed in SETTINGS.
+- Right-click on Bodies in the browser: Show all. It shows every hidden body. New command `body.show_all`.
+- The title bar buttons say what they do when the pointer is on them: Minimise, Maximise or Restore Down, Close.
+
+Found and repaired while every file in the projects folder was opened:
+
+- Volume and area: parts with long curves of many segments, such as a wing profile, were measured up to 25% too small. They are right now, and so is the mass.
+- After an import of more than 100 parts, the next step could write its body over one of those parts. The numbers of the bodies no longer overlap.
+- STEP files with Chinese, Japanese or Korean part names in the code page of Windows open. Before, the import stopped with "invalid UTF-8".
+- IGES: an error in the packaged Open CASCADE library could stop the import of a large assembly. The app brings a repaired copy of that function (`third_party/occt_fix`). Parts keep their names from the file, and stray copies of parts no longer appear.
+- Cut, join and intersect: a cut that runs all the way round a closed face, such as a tyre cut flat, changed nothing or left half of the shape out. The result is now checked with points on both shapes, and a wrong one is done again with the closed faces split.
+- Parts made of steps (`part`): the kernel can answer "done" and leave a cut out. The check that looks for this now also finds a lost cut at the end of a long cutter, and the cut is done again. In a cam cover one of ten screw pockets had been missing without a word.
+- Large assemblies open faster: repeated parts are meshed once and faces that need repair are repaired side by side. A motorcycle of 541 parts opens in 78 seconds instead of 200.
+- `body.list` no longer fails when a step has removed all of a body, and it measures parts only once, wherever they stand.
+
+Found and repaired while the 4D CASE DESIGN CENTRE was built through MCP:
+
+- `export` takes `quality` from 0 to 1 for `.stl` and `.obj`. 0 writes the mesh that is on the screen: a car of 36 parts takes 3 seconds instead of 17. Live links to other programs use it.
+- `sketch.profiles` also returns the `center` of every profile, so that a script can choose the right one.
+- `body.props` and `body.rename` give an error for a body that does not exist. Before, the answer looked right.
+
 ## 0.2.6 (29 December 2026)
 
 - The box that opens with a file lists everything it does, line by line: reading, each part checked, each step built, each part meshed, with OK or FAILED and the time. A ring turns while it works. The list can be scrolled, also while the file opens, and stays until you close it.

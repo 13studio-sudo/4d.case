@@ -76,11 +76,11 @@ A simulation on a coarse mesh is a hint, not an answer, and it does not replace 
 
 ## Tested and not tested
 
-| Apps 0.2.6 | |
+| Apps 0.2.8 | |
 |---|---|
-| Tested | The build from a clean copy, on a PC with the compiler. The work folder rule in all four apps. Wrong and missing values for every command of 4D CASE and RENDERING, and broken lines on all four MCP servers: none ended a program (version 0.2.4). The motorBike tutorial of OpenFOAM in 4D CASE CFD (version 0.2.0, simpleFoam, 500 iterations): Cd 0.418, Cl 0.066, Cm 0.156, against 0.416, 0.066 and 0.151 in the reference. Two real runs in 4D CASE CFD (version 0.2.3): a steady part followed by a part in time (LES), and a run in time that was stopped and resumed. A real open source model, Qwen3 8B in Ollama 0.40.26 on a graphics card with 8 GB: small steps work (a box with a hole, 10 of 10, 3 to 20 seconds for each request). |
-| Not tested yet | The first download of the compiler. The benchmark with 20 million cells. Display scales other than 100%. |
-| Known weakness | The same model is not reliable with positions: plates with several holes 0 of 5, and twice it said it was done when it was not. Check what a small model builds, or use a larger one. |
+| Tested | Version 0.2.8: the windows of the four apps on a 4K screen at a display scale of 150%, sized by a script up to 7680 x 4320. Version 0.2.7: the files of our own projects (STEP, IGES, Parasolid text, OBJ, STL, FBX and `.case`) opened, two parts of each moved, cut, filleted and hidden, saved and opened again. The largest: a motorcycle of 541 parts as STEP and IGES, a design of 3,598 bodies. The build from a clean copy, on a PC with the compiler. The work folder rule in all four apps. Wrong and missing values for every command of 4D CASE and RENDERING, and broken lines on all four MCP servers: none ended a program (version 0.2.4). The motorBike tutorial of OpenFOAM in 4D CASE CFD (version 0.2.0, simpleFoam, 500 iterations): Cd 0.418, Cl 0.066, Cm 0.156, against 0.416, 0.066 and 0.151 in the reference. Two real runs in 4D CASE CFD (version 0.2.3): a steady part followed by a part in time (LES), and a run in time that was stopped and resumed. A real open source model, Qwen3 8B in Ollama 0.40.26 on a graphics card with 8 GB: small steps work (a box with a hole, 10 of 10, 3 to 20 seconds for each request). |
+| Not tested yet | The first download of the compiler. The benchmark with 20 million cells. Display scales other than 100% (at 150% only the window size was tested). |
+| Known weakness | A fillet does not work on every edge of an imported part. Binary Parasolid (`.x_b`) does not open. A design of thousands of parts can need more than 30 GB of memory at the standard display quality: set Mesh display quality in SETTINGS to 0.4 before it is opened. The same model is not reliable with positions: plates with several holes 0 of 5, and twice it said it was done when it was not. Check what a small model builds, or use a larger one. |
 
 ## Credits and references
 

@@ -4,7 +4,7 @@
 #include <GLFW/glfw3.h>
 #define GLFW_EXPOSE_NATIVE_WIN32
 #include <GLFW/glfw3native.h>
-#include <windows.h>
+#include "C4dWindow.h"
 
 namespace cr {
 
@@ -20,6 +20,26 @@ static GLFWmonitor* monitorOf(GLFWwindow* w) {
         if (cx >= mx && cx < mx + mw && cy >= my && cy < my + mh) return mons[i];
     }
     return glfwGetPrimaryMonitor();
+}
+
+static WNDPROC gNext = nullptr;
+static bool gDisplayChanged = false;
+static LRESULT CALLBACK guardProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == c4dwin::kAgain) gDisplayChanged = true;
+    LRESULT r; if (c4dwin::keepOnScreen(h, msg, wp, lp, r, gNext)) return r;
+    return CallWindowProcW(gNext, h, msg, wp, lp);
+}
+void App::guardWindow() { if (!gNext) gNext = (WNDPROC)SetWindowLongPtrW(glfwGetWin32Window(win_), GWLP_WNDPROC, (LONG_PTR)guardProc); }
+
+void App::followScreen() {
+    HWND h = glfwGetWin32Window(win_);
+    if (!gNext || !(maximized || fullscreen_) || IsIconic(h) || !IsWindowVisible(h)) { gDisplayChanged = false; return; }
+    MONITORINFO mi{}; mi.cbSize = sizeof mi; RECT r;
+    if (!GetWindowRect(h, &r) || !GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi)) return;
+    const RECT& t = fullscreen_ ? mi.rcMonitor : mi.rcWork;
+    if (EqualRect(&r, &t)) { gDisplayChanged = false; return; }
+    if (gDisplayChanged) { gDisplayChanged = false; SetWindowPos(h, nullptr, t.left, t.top, t.right - t.left, t.bottom - t.top, SWP_NOZORDER | SWP_NOACTIVATE); }
+    else if (!fullscreen_) maximized = false;      // a script gave it another size: the button offers Maximise again
 }
 
 GLFWmonitor* App::windowMonitor() const { return monitorOf(win_); }

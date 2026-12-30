@@ -356,6 +356,7 @@ int windowButtons(ImDrawList* dl, ImVec2 tr, float h, bool maximized) {
         if (ImGui::InvisibleButton("##wb", ImVec2(bw, h))) pressed = i + 1;
         bool hv = ImGui::IsItemHovered();
         if (hv) dl->AddRectFilled(a, b, i == 2 ? IM_COL32(232, 17, 35, 255) : col("buttonHover"));
+        if (hv) ImGui::SetTooltip("%s", i == 0 ? "Minimise" : i == 2 ? "Close" : maximized ? "Restore Down" : "Maximise");
         const float s = h * 0.36f, t = std::max(1.f, std::round(look().scale()));
         const ImU32 cc = hv && i == 2 ? IM_COL32_WHITE : col("text");
         const float ox = std::floor(a.x + (bw - s) / 2) + 0.5f, oy = std::floor(a.y + (h - s) / 2) + 0.5f;

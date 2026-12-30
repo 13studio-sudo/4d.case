@@ -1,5 +1,6 @@
-// 4D CASE: Show only / Show all / Find in browser for the viewport and browser right-click menus.
-// A face, edge or vertex counts as its body. Show all brings back what Show only hid (or every hidden body).
+// 4D CASE: Hide / Show only / Show all / Find in browser for the viewport and browser right-click menus.
+// A face, edge or vertex counts as its body. Show all brings back what Show only hid (or every hidden body);
+// on the Bodies node of the browser it always shows every body.
 #pragma once
 #include <algorithm>
 #include <string>
@@ -35,10 +36,20 @@ inline void showOnly(App& app, std::vector<int> keep) {
     d.state(); app.requestRedraw();
 }
 
-inline void showAll(App& app) {
+inline void hideBodies(App& app, const std::vector<int>& ids) {
+    Document& d = app.doc(); auto& hid = hiddenByShowOnly(); const bool part = !hid.empty();      // hidden on top of Show only: Show all brings these back too
+    std::vector<int> on; for (auto& b : app.displayState().bodies) if (b.visible && std::find(ids.begin(), ids.end(), b.id) != ids.end()) on.push_back(b.id);
+    for (int id : on) { d.setVisible("b:" + std::to_string(id), false); if (part) hid.push_back("b:" + std::to_string(id)); }
+    for (auto i = app.sel().begin(); i != app.sel().end();)      // what is not on the screen must not stay selected: Delete would take it
+        if ((i->kind == PK::Body || i->kind == PK::Face || i->kind == PK::Edge || i->kind == PK::Vertex) && std::find(ids.begin(), ids.end(), i->owner) != ids.end()) i = app.sel().erase(i); else ++i;
+    if (app.tool) app.tool->onSelection(app);
+    d.state(); app.requestRedraw();
+}
+
+inline void showAll(App& app, bool every = false) {
     Document& d = app.doc();
     auto& hid = hiddenByShowOnly();
-    if (hid.empty()) {
+    if (hid.empty() || every) {
         std::vector<int> off;
         for (auto& b : app.displayState().bodies) if (!b.visible) off.push_back(b.id);
         for (int id : off) d.setVisible("b:" + std::to_string(id), true);
@@ -49,8 +60,9 @@ inline void showAll(App& app) {
     d.state(); app.requestRedraw();
 }
 
-inline void findInBrowser(App& app, int bodyId) {
-    if (bodyId < 0) return;
+inline void findInBrowser(App& app, const std::vector<int>& ids) {
+    if (ids.empty()) return; const int bodyId = ids[0];
+    app.blinkBodies = ids; app.blinkFrom = -1;                   // and their rows blink for a few seconds
     app.revealBody = bodyId;                                     // the browser opens Bodies and scrolls to it
     S().showBrowser = true;
     app.requestRedraw();

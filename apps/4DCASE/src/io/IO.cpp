@@ -3,6 +3,7 @@
 #endif
 #include "io/IO.h"
 #include "io/SceneIO.h"
+#include "io/Parasolid.h"
 #include "kernel/Features.h"
 #include "kernel/Mesher.h"
 #include "core/Util.h"
@@ -20,6 +21,7 @@
 #include <STEPControl_Reader.hxx>
 #include <STEPControl_Writer.hxx>
 #include <IGESControl_Reader.hxx>
+#include <IGESCAFControl_Reader.hxx>
 #include <IGESControl_Writer.hxx>
 #include <IGESControl_Controller.hxx>
 #include <Interface_Static.hxx>
@@ -46,8 +48,8 @@ namespace c4d {
 namespace io {
 
 std::string importFilter() {
-    return "All supported|*.step;*.stp;*.iges;*.igs;*.brep;*.obj;*.stl;*.fbx;*.blend;*.dxf;*.dwg|"
-           "STEP|*.step;*.stp|IGES|*.iges;*.igs|OBJ|*.obj|STL|*.stl|FBX|*.fbx|Blender|*.blend|DXF / DWG (2D)|*.dxf;*.dwg|BREP|*.brep|All files|*.*";
+    return "All supported|*.step;*.stp;*.iges;*.igs;*.x_t;*.xmt_txt;*.brep;*.obj;*.stl;*.fbx;*.blend;*.dxf;*.dwg|"
+           "STEP|*.step;*.stp|IGES|*.iges;*.igs|Parasolid|*.x_t;*.xmt_txt|OBJ|*.obj|STL|*.stl|FBX|*.fbx|Blender|*.blend|DXF / DWG (2D)|*.dxf;*.dwg|BREP|*.brep|All files|*.*";
 }
 std::string shapeToBlob(const TopoDS_Shape& s) {
     std::ostringstream os; BRepTools::Write(s, os); return os.str();
@@ -56,8 +58,12 @@ std::string shapeToBlob(const TopoDS_Shape& s) {
 static std::string labelName(const TDF_Label& l) {
     Handle(TDataStd_Name) n;
     if (l.IsNull() || !l.FindAttribute(TDataStd_Name::GetID(), n)) return std::string();
-    TCollection_AsciiString a(n->Get(), '?');
-    std::string s = a.ToCString();
+    // Asian versions of other programs write names in the code page of Windows (Big5, GBK, Shift-JIS), not as the standard says: then
+    // every "letter" is one byte of it. Two such bytes in a row are such text, one alone is a letter with an accent.
+    const TCollection_ExtendedString& w = n->Get(); bool bytes = true, pair = false; std::string s;
+    for (int i = 1; i <= w.Length() && bytes; i++) { const int c = w.Value(i); bytes = c < 256; if (i > 1 && c >= 128 && w.Value(i - 1) >= 128) pair = true; }
+    if (bytes && pair) { for (int i = 1; i <= w.Length(); i++) s += (char)(unsigned char)w.Value(i); s = xtText(s); }
+    else { std::vector<char> b(w.LengthOfCString() + 1, 0); Standard_PCharacter q = b.data(); w.ToUTF8CString(q); s = b.data(); }
     // names a STEP writer makes up for itself are no names
     if (s.rfind("=>", 0) == 0 || s.find("NAUO") != std::string::npos || s == "SOLID" || s == "SHELL") return std::string();
     return s;
@@ -90,6 +96,31 @@ static void fixParts(std::vector<TopoDS_Shape>& v, const std::vector<std::string
 
 static double fileMB(const std::string& p) { std::error_code ec; auto n = fs::file_size(P(p), ec); return ec ? 0 : n / 1048576.0; }
 
+// the parts of a document read with names: shape in its place, and name
+static std::vector<std::pair<TopoDS_Shape, std::string>> documentParts(const Handle(TDocStd_Document)& doc, const std::function<bool(const TopoDS_Shape&)>& wanted = nullptr) {
+    Handle(XCAFDoc_ShapeTool) st = XCAFDoc_DocumentTool::ShapeTool(doc->Main());
+    TDF_LabelSequence roots; st->GetFreeShapes(roots);
+    std::vector<std::pair<TopoDS_Shape, std::string>> parts;
+    std::function<void(const TDF_Label&, const TopLoc_Location&, const std::string&)> walk =
+        [&](const TDF_Label& l, const TopLoc_Location& loc, const std::string& given) {
+            if (st->IsAssembly(l)) {
+                TDF_LabelSequence comps; st->GetComponents(l, comps);
+                for (int i = 1; i <= comps.Length(); i++) {
+                    TDF_Label ref; if (!st->GetReferredShape(comps(i), ref)) continue;
+                    std::string n = labelName(ref); if (n.empty()) n = labelName(comps(i));
+                    walk(ref, loc * st->GetLocation(comps(i)), n);
+                }
+                return;
+            }
+            TopoDS_Shape s = st->GetShape(l); if (s.IsNull()) return;
+            if (!loc.IsIdentity()) s = s.Moved(loc);
+            std::string n = given.empty() ? labelName(l) : given;
+            parts.push_back({s, n});
+        };
+    for (int i = 1; i <= roots.Length(); i++) if (!wanted || wanted(st->GetShape(roots(i)))) walk(roots(i), TopLoc_Location(), labelName(roots(i)));
+    return parts;
+}
+
 // STEP with its product structure (names of the parts): one compound whose top-level pieces are the parts, so one
 // import feature gives one body per part, named as in the file. Plain reader as a fallback.
 static bool importStep(const std::string& path, ImportResult& r) {
@@ -106,26 +137,7 @@ static bool importStep(const std::string& path, ImportResult& r) {
         const double t2 = nowSec();
         if (work::stopped()) { r.error = "canceled"; return false; }
         if (built) {
-            Handle(XCAFDoc_ShapeTool) st = XCAFDoc_DocumentTool::ShapeTool(doc->Main());
-            TDF_LabelSequence roots; st->GetFreeShapes(roots);
-            std::vector<std::pair<TopoDS_Shape, std::string>> parts;
-            std::function<void(const TDF_Label&, const TopLoc_Location&, const std::string&)> walk =
-                [&](const TDF_Label& l, const TopLoc_Location& loc, const std::string& given) {
-                    if (st->IsAssembly(l)) {
-                        TDF_LabelSequence comps; st->GetComponents(l, comps);
-                        for (int i = 1; i <= comps.Length(); i++) {
-                            TDF_Label ref; if (!st->GetReferredShape(comps(i), ref)) continue;
-                            std::string n = labelName(ref); if (n.empty()) n = labelName(comps(i));
-                            walk(ref, loc * st->GetLocation(comps(i)), n);
-                        }
-                        return;
-                    }
-                    TopoDS_Shape s = st->GetShape(l); if (s.IsNull()) return;
-                    if (!loc.IsIdentity()) s = s.Moved(loc);
-                    std::string n = given.empty() ? labelName(l) : given;
-                    parts.push_back({s, n});
-                };
-            for (int i = 1; i <= roots.Length(); i++) walk(roots(i), TopLoc_Location(), labelName(roots(i)));
+            auto parts = documentParts(doc);
             if (!parts.empty()) {
                 TopoDS_Compound c; BRep_Builder bb; bb.MakeCompound(c);
                 int k = 0; std::vector<TopoDS_Shape> fixed; std::vector<std::string> names;
@@ -159,12 +171,53 @@ static bool importStep(const std::string& path, ImportResult& r) {
 }
 
 static bool importIges(const std::string& path, ImportResult& r) {
+    try {   // with the names of the parts; the plain reader below when that gives nothing
+        Handle(TDocStd_Document) doc; XCAFApp_Application::GetApplication()->NewDocument("MDTV-XCAF", doc);
+        IGESCAFControl_Reader rd; rd.SetNameMode(true); rd.SetColorMode(false); rd.SetLayerMode(false);
+        if (rd.ReadFile(path.c_str()) != IFSelect_RetDone) { r.error = "cannot read IGES file"; return false; }
+        if (work::stopped()) { r.error = "canceled"; return false; }
+        Handle(StepWatch) watch = new StepWatch("Building the shapes", 0.10f, 0.55f);
+        const bool built = rd.Transfer(doc, watch->Start()); if (work::stopped()) { r.error = "canceled"; return false; }
+        // the document also holds groups that only serve as a pattern for others: they would stand there twice, at the wrong place. The reader's own list decides
+        auto placed = [&](const TopoDS_Shape& x) { for (int i = 1; i <= rd.NbShapes(); i++) if (rd.Shape(i).IsSame(x)) return true; return false; };
+        auto parts = built ? documentParts(doc, placed) : std::vector<std::pair<TopoDS_Shape, std::string>>(); bool named = false; for (auto& p : parts) named |= !p.second.empty();
+        const TopoDS_Shape whole = built ? rd.OneShape() : TopoDS_Shape(); auto count = [](const TopoDS_Shape& x) { int n = 0; if (!x.IsNull()) for (TopExp_Explorer e(x, TopAbs_FACE); e.More(); e.Next()) n++; return n; };
+        int faces = 0; for (auto& p : parts) faces += count(p.first);
+        if (faces != count(whole)) {      // names do not fit the parts: all parts at their place, without names
+            Log::info("IGES: %d faces by name, %d in the file: opened without the names", faces, count(whole));
+            if (!whole.IsNull()) { r.shapes.push_back(whole); r.names.push_back(fileStem(path)); return true; }
+        } else if (parts.size() > 1 && named) {
+            TopoDS_Compound c; BRep_Builder bb; bb.MakeCompound(c); int k = 0;
+            for (auto& p : parts) { bb.Add(c, p.first); r.partNames.push_back(p.second.empty() ? fileStem(path) + strf(" %d", ++k) : p.second); }
+            r.shapes.push_back(c); r.names.push_back(fileStem(path)); return true;
+        }
+    } catch (const Standard_Failure&) { r.shapes.clear(); r.names.clear(); r.partNames.clear(); }
     IGESControl_Reader rd;
     if (rd.ReadFile(path.c_str()) != IFSelect_RetDone) { r.error = "cannot read IGES file"; return false; }
     rd.TransferRoots();
     TopoDS_Shape s = rd.OneShape();
     if (s.IsNull()) { r.error = "IGES file contains no shapes"; return false; }
     r.shapes.push_back(s); r.names.push_back(fileStem(path));
+    return true;
+}
+
+// Parasolid text (.x_t), read by our own reader: one compound whose top-level pieces are the parts, placed and named as in the file
+static bool importParasolid(const std::string& path, ImportResult& r) {
+    std::string d; std::vector<XtPart> parts; XtReport rep; const double t0 = nowSec();
+    { work::Item line(strf("Reading the file, %.1f MB", fileMB(path))); if (!readFile(path, d)) { r.error = "cannot read file"; line.fail(r.error); return false; } }
+    {
+        work::step("Building the shapes", 0.1f); work::Item line("Building the shapes");
+        const bool ok = readParasolid(d, parts, rep, r.error);
+        if (work::stopped()) { r.error = "canceled"; return false; }
+        if (!ok || parts.empty()) { if (r.error.empty()) r.error = "the file holds no parts"; line.fail(r.error); return false; }
+    }
+    for (auto& n : rep.notes) { Log::warn("%s: %s", fileName(path).c_str(), n.c_str()); work::add(n, false, "see the log"); }
+    r.note = strf("%d parts from %d bodies, %d faces", rep.parts, rep.bodies, rep.faces); if (rep.lostFaces) r.note += strf(", %d faces could not be built", rep.lostFaces);
+    Log::info("Parasolid %s: %s, in %.1f s", rep.version.c_str(), r.note.c_str(), nowSec() - t0);
+    if (parts.size() == 1) { r.shapes.push_back(parts[0].shape); r.names.push_back(parts[0].name.empty() ? fileStem(path) : parts[0].name); return true; }
+    TopoDS_Compound c; BRep_Builder bb; bb.MakeCompound(c); int k = 0;
+    for (auto& p : parts) { bb.Add(c, p.shape); r.partNames.push_back(p.name.empty() ? fileStem(path) + strf(" %d", ++k) : p.name); }
+    r.shapes.push_back(c); r.names.push_back(fileStem(path));
     return true;
 }
 
@@ -205,7 +258,7 @@ static bool importDwg(const std::string& path, ImportResult& r) {
 
 static bool importAny(const std::string& path, ImportResult& r);
 bool importFile(const std::string& path, ImportResult& r) {
-    const std::string e = fileExt(path); if (e == "step" || e == "stp") return importAny(path, r);      // has its own lines
+    const std::string e = fileExt(path); if (e == "step" || e == "stp" || e == "x_t" || e == "xmt_txt") return importAny(path, r);      // has its own lines
     work::step("Reading the file"); work::Item line(strf("Reading the file, %.1f MB", fileMB(path)));
     const bool ok = importAny(path, r); if (!ok) line.fail(r.error.empty() ? "cannot read the file" : r.error);
     return ok;
@@ -263,8 +316,9 @@ static bool importAny(const std::string& path, ImportResult& r) {
             r.is2D = true; return true;
         }
         if (ext == "dwg") return importDwg(path, r);
-        if (ext == "x_t" || ext == "x_b") {
-            r.error = "Parasolid (.x_t/.x_b) needs the proprietary Parasolid kernel. Export STEP from the source CAD and import that.";
+        if (ext == "x_t" || ext == "xmt_txt") return importParasolid(path, r);
+        if (ext == "x_b" || ext == "xmt_bin") {
+            r.error = "This is binary Parasolid. Save it as Parasolid text (.x_t) or STEP in the program that made it, and import that.";
             return false;
         }
         if (ext == "sldprt") {

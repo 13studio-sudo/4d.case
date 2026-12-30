@@ -3,6 +3,7 @@
 //          --selftest <report.txt>     engine stability / performance test, then exit (exit code 0 = pass)
 //          --uishot <file.png> [0|1|2]  picture of the whole window in a workspace, no window on screen, then exits
 //          --autotest <seconds>        drives the UI (orbit, selections, light edits) for N seconds, then exits
+#include "OcctFix.h"
 #include "App.h"
 #include "util/Utf8.h"
 #include <GL/glew.h>
@@ -113,6 +114,7 @@ static LONG WINAPI crashHandler(EXCEPTION_POINTERS* ep) {
 static void glfwError(int code, const char* msg) { fprintf(stderr, "GLFW %d: %s\n", code, msg); }
 
 int main(int argc, char** argv) {
+    occtfix::install();      // before anything uses the geometry kernel
     // arguments as UTF-8
     int wargc = 0;
     LPWSTR* wargv = CommandLineToArgvW(GetCommandLineW(), &wargc);
@@ -127,7 +129,7 @@ int main(int argc, char** argv) {
     std::string uiShotMaterial;     // --uishot-material <name>: with its editor open
     UiScript script; bool scripted = false;
     std::string uiShotPage, uiShotMenu, uiShotTheme;   // --uishot-settings <page>, --uishot-menu file|view, --uishot-theme light|dark
-    bool uiShotControl = false, uiShotAbout = false;     // --uishot-control: with the start choice open, --uishot-about: with ABOUT open
+    bool uiShotControl = false, uiShotAbout = false, uiShotMax = false;     // --uishot-control: with the start choice open, --uishot-about: with ABOUT open
     int uiShotStudio = -1, uiShotFrames = 0;   // --uishot-studio 0..18, --uishot-frames 400: more samples before the picture
     float uiShotScale = 0;          // --uishot-scale 1.25
     double autotest = 0;
@@ -143,6 +145,7 @@ int main(int argc, char** argv) {
         else if (args[i] == "--uishot-settings" && i + 1 < args.size()) uiShotPage = args[++i];
         else if (args[i] == "--uishot-control") uiShotControl = true;
         else if (args[i] == "--uishot-about") uiShotAbout = true;
+        else if (args[i] == "--uishot-max") uiShotMax = true;      // the title bar of a maximised window
         else if (args[i] == "--uishot-studio" && i + 1 < args.size()) uiShotStudio = std::atoi(args[++i].c_str());
         else if (args[i] == "--uishot-frames" && i + 1 < args.size()) uiShotFrames = std::atoi(args[++i].c_str());
         else if (args[i] == "--uishot-menu" && i + 1 < args.size()) uiShotMenu = args[++i];
@@ -213,10 +216,10 @@ int main(int argc, char** argv) {
         return 1;
     }
     if (isModel) app.onDrop({startFile});
-    if (selftestReport.empty() && uiShot.empty() && !gBackground) app.maximizeWindow(true);
+    if (selftestReport.empty() && uiShot.empty() && !gBackground) { app.guardWindow(); app.maximizeWindow(true); }
     if (!uiShot.empty()) {
         app.workspace = uiShotSpace; app.holdSettings = true; app.uiShotMenu = uiShotMenu;
-        app.showAbout = uiShotAbout;
+        app.showAbout = uiShotAbout; app.maximized = uiShotMax;
         if (!uiShotPage.empty()) { app.showSettings = true; app.settingsUi.page = uiShotPage; }
         if (uiShotControl) app.showControl = true;
         if (uiShotStudio >= 0) app.applyStudioPreset(uiShotStudio);
@@ -279,6 +282,7 @@ int main(int argc, char** argv) {
                                                       *app.library.items[frames / 400 % app.library.items.size()]);
             if (t > autotest) autoDone = true;
         }
+        app.followScreen();
         app.frame();
         ImGui::Render();
         int w, h;

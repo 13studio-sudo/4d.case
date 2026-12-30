@@ -51,6 +51,7 @@ its MCP server and improves it in loop engineering rounds. Claude is a trademark
 | Component | Use | License | Source |
 |---|---|---|---|
 | Open CASCADE Technology | geometry kernel, STEP / IGES, hidden-line drawings (DLLs in bin\) | LGPL 2.1 + OCCT exception | https://github.com/Open-Cascade-SAS/OCCT |
+| Open CASCADE Technology 7.9.3, two source files | the test "is a point inside a solid", compiled again because the packaged library has it wrong (source: third_party/occt_fix) | LGPL 2.1 + OCCT exception | https://github.com/Open-Cascade-SAS/OCCT |
 | Dear ImGui (docking) | user interface | MIT | https://github.com/ocornut/imgui |
 | ImGui stack layout | toolbar / panel layout helpers | MIT | https://github.com/thedmd/imgui |
 | ImGuizmo | move / edit-form manipulators | MIT | https://github.com/CedricGuillemet/ImGuizmo |

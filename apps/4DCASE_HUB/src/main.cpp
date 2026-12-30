@@ -11,6 +11,7 @@
 #include "app/Icons.h"
 #include "app/Theme.h"
 #include "app/Util.h"
+#include "C4dWindow.h"
 #include <imgui.h>
 #include <imgui_impl_opengl3.h>
 #include <imgui_impl_win32.h>
@@ -36,6 +37,7 @@ typedef BOOL(WINAPI* PFNWGLSWAPINTERVALEXTPROC)(int);
 #define WGL_CONTEXT_CORE_PROFILE_BIT_ARB 0x00000001
 
 static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    LRESULT kept; if (c4dwin::keepOnScreen(hwnd, msg, wp, lp, kept)) return kept;
     switch (msg) {
         case WM_NCCALCSIZE:
             if (wp) {

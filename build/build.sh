@@ -12,7 +12,9 @@ if [ -z "$NO_PACMAN" ]; then
   p=mingw-w64-ucrt-x86_64; list="$p-gcc $p-cmake $p-ninja $p-python"
   case " ${apps[*]} " in *" 4DCASE "*|*RENDERING*) list="$list $p-opencascade";; esac
   case " ${apps[*]} " in *RENDERING*) list="$list $p-glfw $p-glew $p-glm $p-nlohmann-json $p-openimagedenoise";; esac
-  pacman -Sy --needed --noconfirm $list
+  if pacman -Q $list > /dev/null 2>&1; then echo "all there"      # an update of single packages can clash with an older MSYS2
+  else pacman -Sy --needed --noconfirm $list || { echo; echo "MSYS2 is older than its package list. Open the MSYS2 window, run: pacman -Syu   and start the build again."; exit 1; }
+  fi
 fi
 half=$(( $(nproc) / 2 )); jobs=${JOBS:-$(( half > 0 ? half : 1 ))}
 start=$SECONDS

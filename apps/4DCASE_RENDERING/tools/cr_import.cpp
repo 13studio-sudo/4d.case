@@ -1,5 +1,6 @@
 ﻿// Command line importer: cr_import <model> [out.4dcr] [--quality 0|1|2]
 // Prints the parts and, with an output path, writes a scene (with a default studio and guessed materials).
+#include "OcctFix.h"
 #include "io/Importer.h"
 #include "io/SceneFile.h"
 #include "scene/Materials.h"
@@ -8,6 +9,7 @@
 #include <cstring>
 
 int main(int argc, char** argv) {
+    occtfix::install();      // before anything uses the geometry kernel
     if (argc < 2) { std::printf("usage: cr_import <model> [out.4dcr] [--quality 0|1|2]\n"); return 2; }
     cr::ImportOptions opt;
     std::string out;
